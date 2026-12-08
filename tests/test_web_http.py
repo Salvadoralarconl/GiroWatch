@@ -34,24 +34,37 @@ class WebHTTPTests(unittest.TestCase):
         self.thread.join()
         self.temp.cleanup()
 
-    def test_demo_api_and_saved_state_deliver_reviewed_groups(self):
-        request = Request(self.url + '/api/demo', data=b'{}', headers={'Content-Type': 'application/json'})
+    def post(self, route, payload, **headers):
+        request = Request(self.url + route, data=json.dumps(payload).encode(),
+                          headers={'Content-Type': 'application/json', **headers})
         with self.open(request) as response:
-            self.assertEqual(response.status, 200)
-            result = json.load(response)
-        self.assertEqual(len(result['runs']), 4)
-        self.assertEqual(len(result['alerts']), 3)
-        with self.open(self.url + '/api/state') as response:
-            state = json.load(response)
-        self.assertEqual(state['datasets'][0]['runs'][1]['orders'][0]['highest_severity'], 'Warning')
+            return json.load(response)
 
-    def test_external_origin_cannot_trigger_a_scan(self):
-        request = Request(self.url + '/api/demo', data=b'{}', headers={
-            'Content-Type': 'application/json', 'Origin': 'https://unrelated.example'})
+    def test_external_origin_cannot_change_the_payer_list(self):
         with self.assertRaises(HTTPError) as caught:
-            self.open(request)
+            self.post('/api/payers', {'action': 'import', 'text': 'Main Payer\nX\n'}, Origin='https://unrelated.example')
         self.assertEqual(caught.exception.code, 403)
-        self.assertEqual(self.store.state()['datasets'], [])
+        self.assertEqual(self.store.payers()['payers'], [])
+
+    def test_payer_list_and_search_routes(self):
+        root = Path(self.temp.name)
+        logs = root / 'logs'
+        logs.mkdir()
+        from datetime import datetime
+        (logs / datetime.now().strftime('%Y%m%d.log')).write_text('sending order ORD777 for 4410\n', encoding='utf-8')
+        self.post('/api/configure', {'application': 'Browser Test', 'section': 'folders', 'action': 'save',
+                                     'profile': {'path': str(logs), 'recursive': False}})
+        saved = self.post('/api/payers', {'action': 'import', 'text': 'Main Payer\tPy Code\tInterface Name\nPAYER A\t4410\tBrowser Test\n'})
+        self.assertEqual(saved['payers'][0]['py_code'], '4410')
+        with self.open(self.url + '/api/payers') as response:
+            self.assertEqual(len(json.load(response)['payers']), 1)
+        with self.open(self.url + '/api/search?q=ord777') as response:
+            found = json.load(response)
+        self.assertEqual(found['total'], 1)
+        self.assertEqual(found['results'][0]['payers'][0]['main_payer'], 'PAYER A')
+        with self.assertRaises(HTTPError) as caught:
+            self.open(self.url + '/api/search?q=ab')
+        self.assertEqual(caught.exception.code, 400)
 
     def test_monitoring_status_and_manual_scan_request(self):
         with self.open(self.url + '/api/monitoring') as response:
@@ -74,35 +87,9 @@ class WebHTTPTests(unittest.TestCase):
         with self.open(self.url+'/api/monitoring') as response:
             self.assertEqual(json.load(response)['automatic_mode'],'paused')
 
-    def test_configuration_routes_save_and_test_exactly_three_exports(self):
-        from demo_data import demo_fixture
-        fixture = demo_fixture()
-        def post(route, payload):
-            request = Request(self.url + route, data=json.dumps(payload).encode(),
-                              headers={'Content-Type': 'application/json'})
-            with self.open(request) as response:
-                return json.load(response)
-        for section in ('run', 'order'):
-            profile = fixture[f'{section}_profile']
-            if section == 'order':
-                profile = {**profile, 'selected_model': 'nearest_example'}
-            post('/api/configure', {'application': 'Browser Test', 'section': section,
-                                   'action': 'save', 'profile': profile})
-        result = post('/api/test-configuration', {'application': 'Browser Test', 'source': 'upload',
-                      'files': [{'filename': '20261016.log', 'text': fixture['text']}]})
-        self.assertEqual([file['kind'] for file in result['downloads']], ['runs', 'orders', 'profiles'])
-        self.assertEqual(result['summary']['runs'], 4)
-        self.assertEqual(result['summary']['orders'], 7)
-        self.assertFalse(self.store.path.exists())
-        with self.open(self.url + '/api/search?q=90000000000000001C00&start=2026-10-01&end=2026-10-31') as response:
-            found = json.load(response)
-        self.assertEqual(found['total'], 2)
-        self.assertEqual({group['application'] for group in found['groups']}, {'Browser Test'})
-        self.assertIn('retry succeeded', '\n'.join(found['groups'][0]['lines']))
-
     def test_profile_files_cannot_be_downloaded_as_static_assets(self):
         with self.assertRaises(HTTPError) as caught:
-            self.open(self.url + '/order_profiles.json')
+            self.open(self.url + '/error_profiles.json')
         self.assertEqual(caught.exception.code, 404)
         with self.open(self.url + '/') as response:
             self.assertIn(b'GiroWatch', response.read())
@@ -112,38 +99,22 @@ class WebHTTPTests(unittest.TestCase):
             self.assertEqual(response.headers['Content-Type'], 'image/png')
             self.assertTrue(response.read().startswith(b'\x89PNG'))
         with self.assertRaises(HTTPError) as caught:
-            self.open(self.url + '/assets/../order_profiles.json')
+            self.open(self.url + '/assets/../error_profiles.json')
         self.assertEqual(caught.exception.code, 404)
 
-    def test_selected_application_profile_details_do_not_mix_or_modify_examples(self):
+    def test_error_rules_are_returned_for_the_selected_profile_only(self):
         root = Path(self.temp.name)
-        profiles = {
-            'Alpha': {'messages': ['Alpha begins', 'Alpha ends', 'Alpha activity'], 'labels': ['Run_Start', 'Run_End', 'Other']},
-            'Beta': {'messages': ['Beta starts', 'Beta finishes', 'Beta work'], 'labels': ['Run_Start', 'Run_End', 'Other']},
-        }
-        path = root / 'girosol_profiles.json'
-        path.write_text(json.dumps(profiles))
-        original = path.read_bytes()
-        for application, wanted in [('alpha', 'Alpha begins'), ('Beta', 'Beta starts')]:
-            with self.open(self.url + '/api/profile?section=run&application=' + application) as response:
-                result = json.load(response)
-            self.assertTrue(result['exists'])
-            self.assertEqual(result['profile']['messages'][0], wanted)
-        self.assertEqual(path.read_bytes(), original)
-
-    def test_order_model_and_all_error_rules_are_returned_for_the_selected_profile(self):
-        root = Path(self.temp.name)
-        order = {'messages': ['start', 'end', 'other'], 'labels': ['Order_Start', 'Order_End', 'Other'], 'selected_model': 'nearest_example'}
         rules = [{'match': 'E100', 'severity': 'Warning', 'message': 'Review request'}, {'match': 'E200', 'severity': 'Ignore', 'case_sensitive': True, 'message': 'Expected'}]
-        (root / 'order_profiles.json').write_text(json.dumps({'Alpha': order}))
-        (root / 'error_profiles.json').write_text(json.dumps({'Alpha': {'rules': rules}}))
-        with self.open(self.url + '/api/profile?section=order&application=Alpha') as response:
-            self.assertEqual(json.load(response)['profile'], order)
-        with self.open(self.url + '/api/profile?section=errors&application=Alpha') as response:
+        path = root / 'error_profiles.json'
+        path.write_text(json.dumps({'Alpha': {'rules': rules}, 'Beta': {'rules': rules[:1]}}))
+        original = path.read_bytes()
+        with self.open(self.url + '/api/profile?section=errors&application=alpha') as response:
             self.assertEqual(json.load(response)['profile']['rules'], rules)
-        with self.open(self.url + '/api/profile?section=order&application=Missing') as response:
+        with self.open(self.url + '/api/profile?section=errors&application=Missing') as response:
             self.assertEqual(json.load(response)['profile'], None)
-
+        with self.assertRaises(HTTPError):
+            self.open(self.url + '/api/profile?section=order&application=Alpha')
+        self.assertEqual(path.read_bytes(), original)
 
 if __name__ == '__main__':
     unittest.main()

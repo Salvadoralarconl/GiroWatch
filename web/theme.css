@@ -450,3 +450,54 @@ input:focus-visible,textarea:focus-visible,select:focus-visible { outline:calc(2
 .search-screen > .search-columns.table-heading > span:last-child { text-align:center; padding-right:0; }
 #order-search-results .search-run-status { padding:calc(4 * var(--redesign-unit)) 0 0; gap:calc(8 * var(--redesign-unit)); }
 #order-search-results .search-run-status :is(.pill,.info-button) { width:calc(84 * var(--redesign-unit)); }
+/* Monitoring rows use the Log sources layout: tinted row, rounded status bar, bold name,
+   then the filled status badge, Actions, outlined timer and status dot (spins while processing), in their original order. */
+#monitoring-applications .application-strip { position:relative; min-height:calc(38 * var(--redesign-unit)); padding:calc(3 * var(--redesign-unit)) calc(10 * var(--redesign-unit)) calc(3 * var(--redesign-unit)) calc(16 * var(--redesign-unit)); border-left:0; border-radius:calc(6 * var(--redesign-unit)); box-shadow:none; gap:calc(10 * var(--redesign-unit)); }
+#monitoring-applications .application-strip::before { content:""; position:absolute; left:calc(4 * var(--redesign-unit)); top:calc(6 * var(--redesign-unit)); bottom:calc(6 * var(--redesign-unit)); width:calc(4 * var(--redesign-unit)); border-radius:999px; background:var(--status-color,#66717b); }
+#monitoring-applications .application-strip.neutral-strip:not(.application-stopped) { background:#f1f3f5 !important; }
+:root[data-theme="dark"] #monitoring-applications .application-strip.neutral-strip:not(.application-stopped) { background:#30363f !important; }
+:root[data-theme="dark"] #monitoring-applications .application-strip.neutral-strip::before { background:#8a96a0; }
+#monitoring-applications .application-strip > span:first-child { font-weight:700; color:var(--text); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#monitoring-applications .monitoring-state { grid-template-columns:calc(96 * var(--redesign-unit)) calc(58 * var(--redesign-unit)) calc(64 * var(--redesign-unit)) calc(8 * var(--redesign-unit)); gap:calc(10 * var(--redesign-unit)); }
+/* The badge fills its column so the badge, Actions, timer and dot sit at equal gaps. */
+#monitoring-applications .monitoring-state > span:first-child { justify-self:stretch; box-sizing:border-box; width:100%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:center; font-weight:600; line-height:1.2;
+  padding:calc(3 * var(--redesign-unit)) calc(6 * var(--redesign-unit)); border-radius:var(--radius-control); background:var(--status-color,#66717b); color:var(--status-ink,#fff); opacity:1; }
+:root[data-theme="dark"] #monitoring-applications .neutral-strip .monitoring-state > span:first-child { background:#8a96a0; color:#17191d; }
+
+/* Home without the completed-runs card: two summary cards. */
+.summary-cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
+@media (max-width: 700px) { .summary-cards { grid-template-columns:1fr; } }
+
+/* Search across all logs: payer cards above the matches. */
+#order-search-status { display:block; flex-shrink:0; margin:0; padding:var(--space-3) var(--space-5) 0; color:var(--muted); font-size:calc(11 * var(--redesign-unit)); line-height:1.5; }
+#search-payers { flex-shrink:0; max-height:40%; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill,minmax(calc(340 * var(--redesign-unit)),1fr)); gap:var(--space-3); padding:var(--space-3) var(--space-5); }
+/* Payer cards: label/value pairs two to a row so a card stays short. */
+.search-payer-card .payer-details { grid-template-columns:max-content minmax(0,1fr) max-content minmax(0,1fr); }
+#search-payers:empty { display:none; }
+.search-payer-card { border:1px solid var(--border-soft); border-radius:var(--radius-control); padding:var(--space-3) var(--space-4); background:var(--surface); font-size:calc(11 * var(--redesign-unit)); }
+.search-payer-card header { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); margin-bottom:var(--space-2); }
+.search-payer-card h3 { margin:0; font-size:calc(13 * var(--redesign-unit)); font-weight:650; }
+.search-payer-card > p,.search-payer-more,.payer-reason,.payer-missing { margin:var(--space-2) 0 0; color:var(--muted); font-size:calc(10.5 * var(--redesign-unit)); line-height:1.5; }
+.search-payer-more { grid-column:1 / -1; }
+.payer-details { display:grid; grid-template-columns:max-content minmax(0,1fr); column-gap:var(--space-3); row-gap:calc(3 * var(--redesign-unit)); margin:0; }
+.payer-details dt { color:var(--muted); }
+.payer-details dd { margin:0; overflow-wrap:anywhere; }
+#order-search-results mark,#home-error-context mark { background:color-mix(in srgb,var(--monitor-amber,#f5b301) 35%,transparent); color:inherit; border-radius:2px; }
+#home-error-context mark { display:inline-block; min-width:100%; }
+
+/* Configuration › Payer list. */
+.payer-list-config { grid-template-columns:minmax(0,1fr) !important; }
+.payer-list-card { display:flex; flex-direction:column; gap:var(--space-3); overflow:auto; }
+.payer-list-head { display:flex; justify-content:space-between; align-items:flex-start; gap:var(--space-4); }
+.payer-list-head h3 { margin:0; font-size:calc(15 * var(--redesign-unit)); }
+.payer-list-head p { margin:var(--space-1) 0 0; color:var(--muted); font-size:calc(11 * var(--redesign-unit)); line-height:1.5; max-width:calc(900 * var(--redesign-unit)); }
+#payer-list-paste { width:100%; box-sizing:border-box; min-height:calc(110 * var(--redesign-unit)); padding:var(--space-2) var(--space-3); border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); color:var(--text); font:calc(11 * var(--redesign-unit))/1.5 ui-monospace,Consolas,monospace; resize:vertical; }
+#payer-list-filter { min-height:calc(32 * var(--redesign-unit)); padding:0 var(--space-3); border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); color:var(--text); font:inherit; max-width:calc(320 * var(--redesign-unit)); }
+.payer-list-table { overflow:auto; border:1px solid var(--border-soft); border-radius:var(--radius-control); max-height:calc(420 * var(--redesign-unit)); }
+.payer-list-table table { width:100%; border-collapse:collapse; font-size:calc(11 * var(--redesign-unit)); }
+.payer-list-table th,.payer-list-table td { padding:calc(6 * var(--redesign-unit)) var(--space-2); text-align:left; vertical-align:top; border-bottom:1px solid var(--border-soft); white-space:nowrap; }
+.payer-list-table th { position:sticky; top:0; background:var(--surface); font-weight:600; color:var(--secondary); }
+.payer-list-footer { flex-wrap:wrap; gap:var(--space-2); }
+.payer-list-footer > .preview-label { flex:1 1 calc(260 * var(--redesign-unit)); min-width:0; white-space:normal; }
+.payer-list-footer .configuration-actions { flex-wrap:wrap; }
+.payer-list-table .no-profiles { padding:var(--space-3); margin:0; }

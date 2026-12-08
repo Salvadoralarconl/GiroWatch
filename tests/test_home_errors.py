@@ -2,27 +2,16 @@ import unittest
 from home_errors import build_incidents
 
 class HomeErrorTests(unittest.TestCase):
-    def test_later_clean_completed_run_resolves_prior_errors_only(self):
-        lines=['10/17/2026 09:00:00 AM BEGIN','10/17/2026 09:00:01 AM FAIL','END',
-               'BEGIN','WARN','END','BEGIN','IGNORE','END','BEGIN','FAIL']
-        labels=['Run_Start','Other','Run_End','Run_Start','Other','Run_End','Run_Start','Other','Run_End','Run_Start','Other']
-        findings=[[],[{'alert':True,'severity':'Critical','message':'Failure'}],[],[],
-                  [{'alert':True,'severity':'Warning','message':'Retry'}],[],[],[],[],[],
-                  [{'alert':True,'severity':'Critical','message':'Failure'}]]
-        rows=build_incidents('Cam','SATURDAY/20261017.log',lines,labels,findings)
-        self.assertEqual([r['status'] for r in rows],['Resolved','Resolved','Active'])
-        self.assertEqual([r['severity'] for r in rows],['Error','Warning','Error'])
-        self.assertEqual(rows[0]['context'],lines[:3])
-        pending=build_incidents('Cam','today.log',lines[:7],labels[:7],findings[:7])
-        self.assertEqual([r['status'] for r in pending],['Active','Active'])
-        self.assertEqual(build_incidents('Other','today.log',['BEGIN','END'],['Run_Start','Run_End'],[[],[]]),[])
-
-    def test_errors_outside_a_run_are_retained_and_clean_run_can_resolve_them(self):
-        finding={'alert':True,'severity':'Warning','message':'File locked'}
-        rows=build_incidents('Cam','today.log',['10/17/2026 08:40:00 AM lock','stack','BEGIN','END'],
-                             ['Other','Other','Run_Start','Run_End'],[[finding],[],[],[]])
-        self.assertEqual(rows[0]['status'],'Resolved')
-        self.assertEqual(rows[0]['context'],['10/17/2026 08:40:00 AM lock','stack'])
+    def test_each_rule_match_is_an_active_incident_with_surrounding_lines(self):
+        lines=['10/17/2026 09:00:00 AM start','10/17/2026 09:00:01 AM FAIL','after','WARN','IGNORE']
+        findings=[[],[{'alert':True,'severity':'Critical','message':'Failure'}],[],
+                  [{'alert':True,'severity':'Warning','message':'Retry'}],
+                  [{'alert':False,'severity':'Ignore','message':'Expected'}]]
+        rows=build_incidents('Cam','SATURDAY/20261017.log',lines,findings)
+        self.assertEqual([(r['line_number'],r['severity'],r['status']) for r in rows],[(2,'Error','Active'),(4,'Warning','Active')])
+        self.assertEqual(rows[0]['time'],'2026-10-17T09:00:01')
+        self.assertEqual(rows[0]['context'],lines)
+        self.assertEqual(build_incidents('Other','today.log',['ok','fine'],[[],[]]),[])
 
     def test_incremental_today_scan_survives_restart_and_excludes_yesterday(self):
         import tempfile
@@ -30,32 +19,27 @@ class HomeErrorTests(unittest.TestCase):
         from datetime import datetime,timedelta
         from unittest.mock import patch
         from web_service import WatchStore
-        from monitoring_service import classifier_for
         with tempfile.TemporaryDirectory() as temp:
             store=WatchStore(Path(temp))
-            profile={'messages':['BEGIN PROCESS','END PROCESS','FAIL request','ordinary work'],
-                     'labels':['Run_Start','Run_End','Other','Other']}
             rules=[{'match':'FAIL','severity':'Critical','message':'Request failed'}]
-            store.configure({'action':'save','application':'Test','section':'run','profile':profile})
+            store.configure({'action':'save','application':'Test','section':'errors','profile':{'rules':rules}})
             today=datetime.now().strftime('%Y%m%d')+'.log'
             path=Path(temp)/today
-            path.write_text('BEGIN PROCESS\nFAIL request\nEND PROCESS\n',encoding='utf-8')
-            classifier=classifier_for(profile)
-            store.home_errors.update('Test',path,today,profile,rules,classifier)
+            path.write_text('start\nFAIL request\nend\n',encoding='utf-8')
+            store.home_errors.update('Test',path,today,rules)
             self.assertEqual(store.home_errors.results()['incidents'][0]['status'],'Active')
-            with patch('monitoring_service.classify_lines',side_effect=AssertionError('Unchanged files must not be reclassified')):
-                store.home_errors.update('Test',path,today,profile,rules,classifier)
-            path.write_text(path.read_text()+'BEGIN PROCESS\nordinary work\n',encoding='utf-8')
-            store.home_errors.update('Test',path,today,profile,rules,classifier)
-            self.assertEqual(store.home_errors.results()['incidents'][0]['status'],'Active')
-            with path.open('a') as file: file.write('END PROCESS\n')
-            store.home_errors.update('Test',path,today,profile,rules,classifier)
+            with patch('home_errors.review_lines',side_effect=AssertionError('Unchanged files must not be read again')):
+                store.home_errors.update('Test',path,today,rules)
+            path.write_text(path.read_text()+'ordinary work\n',encoding='utf-8')
+            store.home_errors.update('Test',path,today,rules)
             reloaded=WatchStore(Path(temp)).home_errors.results()['incidents']
             self.assertEqual(len(reloaded),1)
-            self.assertEqual(reloaded[0]['status'],'Resolved')
-            self.assertEqual(store.home_errors.results(reloaded[0]['id'])['incident']['context'],['BEGIN PROCESS','FAIL request','END PROCESS'])
+            self.assertEqual(reloaded[0]['status'],'Active')
+            self.assertEqual(store.home_errors.results(reloaded[0]['id'])['incident']['context'],['start','FAIL request','end','ordinary work'])
+            store.home_errors.set_status({'id':reloaded[0]['id'],'status':'Resolved'})
+            self.assertEqual(WatchStore(Path(temp)).home_errors.results()['incidents'][0]['status'],'Resolved')
             yesterday=(datetime.now()-timedelta(days=1)).strftime('%Y%m%d')+'.log'
-            store.home_errors.update('Test',path,yesterday,profile,rules,classifier)
+            store.home_errors.update('Test',path,yesterday,rules)
             self.assertEqual(len(store.home_errors.results()['incidents']),1)
 
     def test_same_error_within_sixty_seconds_merges_without_hiding_other_errors(self):

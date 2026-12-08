@@ -1,0 +1,137 @@
+"""Search every log and link each match to its payer."""
+from datetime import datetime, timedelta
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+from payers import PayerDirectory, PayerMatcher, parse_pasted
+from web_service import WatchStore
+
+# The heading row as copied from the payer spreadsheet, blank columns included.
+HEADINGS = 'Main Payer\tPy Code\tDestin Country\tCurrency\tDelivery\t\t\tName\tOrder Distribution\tInterface Name\t\t\t\tInterface Type\tPartner Name\tPartner Distribution'
+
+
+def row(*cells):
+    """Cells in HEADINGS order; blank columns stay blank."""
+    main, code, country, currency, delivery, name, distribution, interface, kind, partner, partner_distribution = cells
+    return '\t'.join([main, code, country, currency, delivery, '', '', name, distribution, interface, '', '', '', kind,
+                      partner, partner_distribution])
+
+
+class PayerListTests(unittest.TestCase):
+    def test_excel_paste_maps_headings_and_skips_blank_columns(self):
+        text = '\n'.join([HEADINGS, row('BANCO UNO', '12203', 'Guatemala', 'GTQ', 'Deposit', 'Banco Uno SA', 'Auto', 'UNITELLER', 'REST', 'Uniteller', 'Direct'), ''])
+        rows, columns = parse_pasted(text)
+        self.assertEqual(rows[0]['main_payer'], 'BANCO UNO')
+        self.assertEqual(rows[0]['interface_type'], 'REST')
+        self.assertEqual(rows[0]['partner_distribution'], 'Direct')
+        self.assertNotIn('phone', columns)
+
+    def test_contacts_table_headings_are_understood_too(self):
+        rows, _ = parse_pasted('COUNTRY\tCODE\tPAYER\tPHONE NUMBER\tEMAIL \nPeru\t8130\tCAM TRANSFERS\t+51 1 555\tops@cam.test\n')
+        self.assertEqual(rows[0], {'destin_country': 'Peru', 'py_code': '8130', 'main_payer': 'CAM TRANSFERS',
+                                   'phone': '+51 1 555', 'email': 'ops@cam.test'})
+
+    def test_headings_are_required(self):
+        with self.assertRaises(ValueError):
+            parse_pasted('BANCO UNO\t12203\n')
+
+    def test_import_merges_by_py_code_and_replace_starts_over(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = PayerDirectory(Path(temp))
+            directory.handle({'action': 'import', 'text': HEADINGS + '\n' + row('BANCO UNO', '12203', 'Guatemala', 'GTQ', '', '', '', 'UNITELLER', '', '', '')})
+            result = directory.handle({'action': 'import', 'text': 'Py Code\tEmail\n12203\tpay@bancouno.test\n'})
+            self.assertEqual(len(result['payers']), 1)
+            self.assertEqual((result['payers'][0]['destin_country'], result['payers'][0]['email']), ('Guatemala', 'pay@bancouno.test'))
+            result = directory.handle({'action': 'import', 'mode': 'replace', 'text': 'Main Payer\tPy Code\nOTHER\t999\n'})
+            self.assertEqual([p['main_payer'] for p in result['payers']], ['OTHER'])
+            self.assertEqual(directory.handle({'action': 'clear'})['payers'], [])
+
+    def test_matcher_prefers_codes_named_in_the_lines(self):
+        payers = [{'main_payer': 'BANCO UNO', 'py_code': '12203', 'interface_name': 'UNITELLER'},
+                  {'main_payer': 'BANCO DOS', 'py_code': '12204', 'interface_name': 'Uniteller'},
+                  {'main_payer': 'CAM TRANSFERS', 'py_code': '8130', 'interface_name': 'CAM'}]
+        matcher = PayerMatcher(payers)
+        self.assertEqual([p['py_code'] for p in matcher.match('UNITELLER', ['order sent'])], ['12203', '12204'])
+        self.assertEqual([p['py_code'] for p in matcher.match('UNITELLER', ['payer 12204 accepted'])], ['12204'])
+        self.assertEqual([p['py_code'] for p in matcher.match('', ['payer 122030 accepted'])], [])
+        self.assertEqual(matcher.match('Cam', ['x'])[0]['main_payer'], 'CAM TRANSFERS')
+
+
+class SearchAllLogsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.today = datetime.now()
+        payer_logs = self.root / 'PYINT' / 'UNITELLER' / 'APPLOG' / 'MONDAY'
+        payer_logs.mkdir(parents=True)
+        lines = [f'line {n}' for n in range(30)]
+        lines[15] = '10/16/2026 09:00:00 AM Working on order #: ABC123 payer 12204'
+        (payer_logs / self.today.strftime('%Y%m%d.log')).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        old = payer_logs / (self.today - timedelta(days=10)).strftime('%Y%m%d.log')
+        old.write_text('ABC123 last week\n', encoding='utf-8')
+        services = self.root / 'ERRORLOG'
+        services.mkdir()
+        (services / 'IncomingJobDistProcess.log').write_text('2026.10.16 09:00:01 job for ABC123 password=hunter2\nABC1234 is another order\n', encoding='utf-8')
+        library = self.root / 'ERRORLOG' / 'Epayer'
+        library.mkdir()
+        (library / 'epayer.txt').write_text('nothing here\n', encoding='utf-8')
+        (self.root / 'folder_profiles.json').write_text(json.dumps({'UNITELLER': {'path': str(payer_logs.parent), 'recursive': True, 'extension': '.log'}}))
+        (self.root / 'service_profiles.json').write_text(json.dumps({'services': [{
+            'id': 'svc-1', 'name': 'IncomingJobDistProcess', 'root': str(services), 'recursive': False,
+            'files': [{'folder': '', 'selection': 'fixed', 'name': 'IncomingJobDistProcess.log'}],
+            'include': ['*.log'], 'exclude': ['*old*'], 'category': 'operations', 'rules': []}]}))
+        (self.root / 'log_library.json').write_text(json.dumps({'categories': [{'id': 'c', 'name': 'Payers', 'color': '#2f7de1'}],
+                                                               'logs': [{'id': 'l', 'name': 'Epayer', 'path': str(library), 'category': 'c'}]}))
+        (self.root / 'web_data').mkdir()
+        (self.root / 'web_data' / 'contacts.json').write_text(json.dumps({'Uniteller': [{'payer': 'Support', 'phone': '555'}]}))
+        self.store = WatchStore(self.root)
+        self.store.payers({'action': 'import', 'text': HEADINGS + '\n' + '\n'.join([
+            row('BANCO UNO', '12203', 'Guatemala', 'GTQ', 'Deposit', '', '', 'UNITELLER', 'REST', '', ''),
+            row('BANCO DOS', '12204', 'Honduras', 'HNL', 'Cash', '', '', 'UNITELLER', 'REST', '', '')])})
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_finds_matches_in_every_kind_of_log_and_links_the_payer(self):
+        result = self.store.search('abc123')
+        self.assertEqual(result['total'], 2)
+        by_source = {item['source']: item for item in result['results']}
+        payer = by_source['UNITELLER']
+        self.assertEqual([p['main_payer'] for p in payer['payers']], ['BANCO DOS'])
+        self.assertIn('Py Code 12204', payer['payers'][0]['reason'])
+        self.assertEqual(payer['start_line'], 4)  # 12 lines of context before line 16
+        self.assertEqual(payer['lines'][payer['hits'][0]], '10/16/2026 09:00:00 AM Working on order #: ABC123 payer 12204')
+        self.assertEqual(payer['contacts'], [{'payer': 'Support', 'phone': '555'}])
+        self.assertEqual(payer['time'], '2026-10-16T09:00:00')
+        service = by_source['IncomingJobDistProcess']
+        self.assertEqual(service['label'], 'Operations')
+        self.assertEqual(len(service['hits']), 1)  # ABC1234 is a different order
+        self.assertNotIn('hunter2', '\n'.join(service['lines']))
+        self.assertEqual(service['payers'], [])
+        self.assertEqual([p['main_payer'] for p in result['payers']], ['BANCO DOS'])
+
+    def test_date_range_selects_dated_files(self):
+        day = (self.today - timedelta(days=10)).date().isoformat()
+        # Old files keep their old modified time only if we set it.
+        old = next((self.root / 'PYINT').rglob((self.today - timedelta(days=10)).strftime('%Y%m%d.log')))
+        stamp = (self.today - timedelta(days=10)).timestamp()
+        os.utime(old, (stamp, stamp))
+        result = self.store.search('ABC123', day, day)
+        # Today's dated log is skipped; an undated log written since then may hold old entries, so it is read.
+        self.assertEqual(sorted(item['filename'] for item in result['results']), [old.name, 'IncomingJobDistProcess.log'])
+        with self.assertRaises(ValueError):
+            self.store.search('ABC123', '2026-12-08', '2026-01-01')
+
+    def test_short_queries_and_missing_folders(self):
+        with self.assertRaises(ValueError):
+            self.store.search('ab')
+        (self.root / 'folder_profiles.json').write_text(json.dumps({'Gone': {'path': str(self.root / 'missing'), 'recursive': True}}))
+        result = self.store.search('ABC123')
+        self.assertTrue(any('Gone' in warning for warning in result['warnings']))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,178 @@
+/* Log sources boxes and log-source tables. Uses the shared tokens, pills, buttons, dialogs and the shared dropdown menu; no dropdown styling here. */
+/* Same frame as Contacts and Configuration: full-width panel, fixed height, the page scrolls inside it. */
+.sonda-shell[data-page="sources"] .logs-panel,.sonda-shell[data-page="sources"] .topbar-actions { display:none; }
+/* Logs page top bar: one Scan now for payer apps and log sources. */
+.sonda-shell[data-page="monitoring"] .sources-header-controls { display:none; }
+.sonda-shell[data-page="sources"] .sources-header-controls { display:flex; }
+.sonda-shell[data-page="sources"] .sources-header-controls .monitoring-header-scan { display:inline-flex; align-items:center; }
+#sources-scan-now { min-width:90px; justify-content:center; }
+#sources-countdown { color:var(--muted); font-size:calc(10 * var(--u)); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.sonda-shell[data-page="sources"] .main-panel { height:100%; min-height:0; overflow:hidden; display:flex; flex-direction:column; }
+/* The Configuration area dropdown swaps payer tabs for the log-source panel. */
+.configuration-screen :is(.configuration-tabs,.configuration-layout)[hidden],.profile-test-button[hidden] { display:none !important; }
+.source-config-card { display:flex; flex-direction:column; gap:var(--space-4); }
+.source-config-card { overflow:auto; }
+/* Source details: one setting per row, label left and control right. */
+.source-details-form { display:flex; flex-direction:column; }
+.source-detail-row { display:grid; grid-template-columns:calc(220 * var(--redesign-unit)) minmax(0,1fr); column-gap:var(--space-4); row-gap:var(--space-1); align-items:center; padding:var(--space-3) 0; border-bottom:1px solid var(--border-soft); font-size:calc(12 * var(--redesign-unit)); color:var(--secondary); }
+.source-detail-row > small { grid-column:2; color:var(--muted); font-size:calc(10.5 * var(--redesign-unit)); }
+.source-detail-row input:not([type=checkbox]),.source-detail-row select { width:100%; min-height:calc(34 * var(--redesign-unit)); padding:0 calc(10 * var(--redesign-unit)); border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); color:var(--text); font:inherit; }
+.source-detail-row input[type=checkbox] { justify-self:start; width:auto; accent-color:var(--text); }
+.source-detail-files { display:flex; flex-direction:column; gap:var(--space-2); }
+.source-detail-files .add-example { margin-top:0; align-self:flex-start; }
+.source-detail-files .service-file-rule { grid-template-columns:minmax(calc(110 * var(--redesign-unit)),.8fr) minmax(calc(170 * var(--redesign-unit)),1fr) minmax(0,1.6fr) auto; }
+/* The selected source is marked by its card highlight; no check badge (long names pushed it outside). */
+[data-source-config-list] .profile-folder.selected::after { content:none; display:none; }
+.source-config-card h3 { margin:0; font-size:calc(15 * var(--redesign-unit)); }
+.sources-screen { flex:1; min-height:0; overflow:auto; padding-top:calc(20 * var(--redesign-unit)); }
+.sources-screen { display:flex; flex-direction:column; }
+/* The boxes fill the page height: Systems takes the remaining room and scrolls its table inside. */
+.monitor-boxes { flex:1; min-height:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto auto minmax(calc(240 * var(--redesign-unit)),1fr); gap:var(--space-4); align-items:stretch; }
+.monitor-box-wide { min-height:0; }
+.monitor-box-wide [data-sources] { flex:1; min-height:0; display:flex; flex-direction:column; }
+.monitor-box-wide .services-table { flex:1; min-height:0; max-height:none; }
+.monitor-box { min-width:0; display:flex; flex-direction:column; gap:var(--space-3); padding:var(--space-4) var(--space-5); background:var(--surface); border:1px solid var(--border-soft); border-radius:var(--radius-panel); box-shadow:var(--elevation-surface); }
+.monitor-box-wide { grid-column:1 / -1; }
+.monitor-box-header { display:flex; align-items:flex-start; justify-content:space-between; gap:var(--space-4); flex-wrap:wrap; }
+.monitor-box-header h2 { margin:0; }
+.monitor-box-header p,.services-note { margin:var(--space-1) 0 0; color:var(--muted); font-size:calc(11.5 * var(--redesign-unit)); line-height:1.5; }
+.services-note { margin:0; }
+.monitor-group h3 { margin:0; display:flex; align-items:center; gap:var(--space-2); font-size:calc(12.5 * var(--redesign-unit)); font-weight:600; }
+.monitor-group small { color:var(--muted); font-size:calc(10.5 * var(--redesign-unit)); }
+.monitor-unsurveyed { margin:0; padding:var(--space-3); border:1px dashed var(--border); border-radius:var(--radius-control); color:var(--secondary); font-size:calc(11 * var(--redesign-unit)); line-height:1.5; }
+/* Quiet lines: aligned columns (Source, Last write, Status, Actions) with a rounded status bar on the left of each row. */
+.source-strips { --source-columns:minmax(0,1fr) calc(64 * var(--redesign-unit)) calc(96 * var(--redesign-unit)) calc(58 * var(--redesign-unit));
+  display:flex; flex-direction:column; overflow:auto; font-size:calc(11 * var(--redesign-unit)); }
+.source-strip { display:grid; grid-template-columns:var(--source-columns); align-items:center; column-gap:calc(10 * var(--redesign-unit)); }
+/* Each row is tinted in its status colour, like Monitoring's strips, so the state reads at a glance. */
+.source-lines { display:flex; flex-direction:column; gap:calc(5 * var(--redesign-unit)); padding-top:calc(6 * var(--redesign-unit)); }
+.source-strip { --status-color:#66717b; --status-ink:#fff; --status-surface:#f1f3f5; position:relative; flex-shrink:0; min-height:calc(38 * var(--redesign-unit)); padding:calc(3 * var(--redesign-unit)) calc(10 * var(--redesign-unit)) calc(3 * var(--redesign-unit)) calc(16 * var(--redesign-unit)); border-radius:calc(6 * var(--redesign-unit)); background:var(--status-surface); cursor:pointer; transition:background-color .15s ease; }
+.source-strip::before { content:""; position:absolute; left:calc(4 * var(--redesign-unit)); top:calc(6 * var(--redesign-unit)); bottom:calc(6 * var(--redesign-unit)); width:calc(4 * var(--redesign-unit)); border-radius:999px; background:var(--status-color); }
+.source-strip.source-stable { --status-color:var(--status-green); --status-ink:#052e16; --status-surface:color-mix(in srgb,var(--status-green) 13%,var(--surface)); }
+.source-strip.source-warning { --status-color:var(--status-yellow); --status-ink:#422006; --status-surface:color-mix(in srgb,var(--status-yellow) 17%,var(--surface)); }
+.source-strip.source-error { --status-color:var(--status-red); --status-ink:#fff; --status-surface:color-mix(in srgb,var(--status-red) 12%,var(--surface)); }
+:root[data-theme="dark"] .source-strip.source-neutral { --status-color:#8a96a0; --status-ink:#17191d; --status-surface:#30363f; }
+.source-strip > .source-strip-name { font-weight:700; color:var(--text); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* Status badge keeps Monitoring's filled look; last write is plain text. */
+.source-strip-chip { justify-self:start; box-sizing:border-box; min-width:calc(80 * var(--redesign-unit)); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:center; padding:calc(3 * var(--redesign-unit)) calc(6 * var(--redesign-unit)); border-radius:var(--radius-control); line-height:1.2;
+  font-size:calc(10 * var(--redesign-unit)); font-weight:600; background:var(--status-color); color:var(--status-ink); }
+.source-strip-ago { color:var(--secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+.source-strip.application-scanning .source-strip-ago { color:var(--status-blue); }
+/* Same outlined Actions button as Monitoring's rows (theme.css .monitoring-state > .monitoring-run-button). */
+.source-strip > .monitoring-run-button { width:100%; box-sizing:border-box; justify-content:center; position:relative; padding:0 calc(8 * var(--redesign-unit)); white-space:nowrap;
+  background:var(--surface) !important; color:var(--secondary) !important; border:1px solid var(--border); box-shadow:0 1px 2px #243a4a08; font-family:inherit; font-weight:500; }
+.source-strip > .monitoring-run-button:is(:hover,:focus-visible,[aria-expanded="true"]) { background:#3f454b !important; color:#fff !important; border-color:#3f454b; }
+.source-strip:focus-visible { outline:2px solid #719bcd; outline-offset:-2px; border-radius:calc(6 * var(--redesign-unit)); }
+@media (hover:hover) and (pointer:fine) { .source-strip:hover { background:color-mix(in srgb,var(--status-color) 8%,var(--status-surface)); } }
+@media (prefers-reduced-motion:reduce) { .source-strip { transition:none; } }
+@media (max-width:520px) { .source-strips { --source-columns:minmax(0,1fr) auto auto; } .source-strip-ago { display:none; } }
+.monitor-box-wide .source-strips { flex:1; min-height:0; }
+/* Logs box: four white boxes per row; a category-colour dot top right and Open bottom right. Not monitored, so no status chip. */
+/* 4 × 4: four rows of boxes fill the Logs box's height; more than 16 logs scroll. */
+.log-library-grid { --log-gap:calc(12 * var(--redesign-unit)); flex:1; min-height:0; overflow:auto; display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-auto-rows:max(calc(104 * var(--redesign-unit)),calc((100% - 3 * var(--log-gap)) / 4)); align-content:start; gap:var(--log-gap); padding:2px 2px calc(6 * var(--redesign-unit)); font-size:calc(12 * var(--redesign-unit)); }
+.log-library-grid > .services-empty { grid-column:1 / -1; }
+.log-card { --log-color:#8a94a6; position:relative; display:flex; flex-direction:column; justify-content:space-between; gap:calc(14 * var(--redesign-unit)); min-height:0; padding:calc(14 * var(--redesign-unit)) calc(14 * var(--redesign-unit)) calc(12 * var(--redesign-unit)); border:1px solid var(--border-soft); border-radius:var(--radius-panel); background:var(--surface); box-shadow:var(--elevation-floating); transition:box-shadow .15s ease,transform .15s ease; }
+@media (hover:hover) and (pointer:fine) { .log-card:hover { transform:translateY(-1px); box-shadow:0 calc(16 * var(--redesign-unit)) calc(40 * var(--redesign-unit)) #243a4a24,0 calc(4 * var(--redesign-unit)) calc(10 * var(--redesign-unit)) #243a4a12; } }
+@media (prefers-reduced-motion:reduce) { .log-card { transition:none; } .log-card:hover { transform:none; } }
+.log-card > .log-category-dot { position:absolute; top:calc(14 * var(--redesign-unit)); right:calc(14 * var(--redesign-unit)); margin:0; width:calc(10 * var(--redesign-unit)); height:calc(10 * var(--redesign-unit)); }
+.log-card-text { min-width:0; display:flex; flex-direction:column; gap:calc(3 * var(--redesign-unit)); padding-right:calc(20 * var(--redesign-unit)); }
+.log-card-text strong { color:var(--text); font-size:calc(13 * var(--redesign-unit)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.log-card-text small { color:var(--secondary); font-size:calc(10.5 * var(--redesign-unit)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.log-card > .monitoring-run-button { align-self:flex-end; flex-shrink:0; padding:0 calc(12 * var(--redesign-unit)); white-space:nowrap; background:var(--surface) !important; color:var(--secondary) !important; border:1px solid var(--border); box-shadow:0 1px 2px #243a4a08; font-family:inherit; font-weight:500; }
+.log-card > .monitoring-run-button:is(:hover,:focus-visible) { background:#3f454b !important; color:#fff !important; border-color:#3f454b; }
+.log-category-dot { --log-color:#8a94a6; display:inline-block; flex-shrink:0; width:calc(8 * var(--redesign-unit)); height:calc(8 * var(--redesign-unit)); margin-right:calc(5 * var(--redesign-unit)); border-radius:999px; background:var(--log-color); vertical-align:middle; }
+[data-source-config-list] .profile-folder .log-category-dot { margin:0 calc(4 * var(--redesign-unit)); }
+.library-categories { margin-top:var(--space-5); padding-top:var(--space-4); border-top:1px solid var(--border-soft); }
+.library-categories > small { color:var(--muted); font-size:calc(10.5 * var(--redesign-unit)); }
+.library-category-rows { display:flex; flex-direction:column; gap:var(--space-2); }
+.library-category-row { display:grid; grid-template-columns:calc(40 * var(--redesign-unit)) minmax(0,1fr) auto; gap:var(--space-2); align-items:center; }
+.library-category-row input[type=color] { width:100%; height:calc(30 * var(--redesign-unit)); padding:2px; border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); cursor:pointer; }
+@media (max-width:1200px) { .log-library-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:900px) { .log-library-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:640px) { .log-library-grid { grid-template-columns:minmax(0,1fr); } }
+.services-header-actions { display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; }
+.services-header-actions .incident-tabs { margin-right:var(--space-2); }
+.services-table { display:flex; flex-direction:column; overflow:auto; max-height:calc(520 * var(--redesign-unit)); border:1px solid var(--border-soft); border-radius:var(--radius-control); }
+/* Half-width boxes show the essentials; availability and last write stay in the source details. */
+/* Half-width boxes drop the Availability column; it stays in the source details. */
+.monitor-box:not(.monitor-box-wide) .services-columns { grid-template-columns:minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,.9fr) calc(84 * var(--redesign-unit)); min-width:0; }
+.monitor-box:not(.monitor-box-wide) .services-columns > :nth-child(4) { display:none; }
+@media (max-width:900px) { .monitor-boxes { grid-template-columns:1fr; } }
+.services-columns { display:grid; grid-template-columns:minmax(calc(150 * var(--redesign-unit)),1.4fr) minmax(calc(130 * var(--redesign-unit)),1.2fr) minmax(calc(110 * var(--redesign-unit)),1fr) minmax(calc(150 * var(--redesign-unit)),1.3fr) minmax(calc(110 * var(--redesign-unit)),1fr) calc(84 * var(--redesign-unit)); align-items:center; min-width:calc(760 * var(--redesign-unit)); text-align:left; }
+.services-columns > span { padding:calc(10 * var(--redesign-unit)) calc(12 * var(--redesign-unit)); min-width:0; }
+.services-table > .table-heading { position:sticky; top:0; z-index:1; }
+#services-rows .table-row { cursor:pointer; }
+#services-rows .table-row:focus-visible { outline:2px solid #719bcd; outline-offset:-2px; }
+.service-name strong { display:block; font-weight:600; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.service-cell small,.service-name small { display:block; margin-top:2px; color:var(--muted); font-size:calc(10 * var(--redesign-unit)); line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.services-screen .pill,.service-dialog .pill { display:inline-flex; width:auto; min-height:calc(20 * var(--redesign-unit)); padding:calc(3 * var(--redesign-unit)) calc(8 * var(--redesign-unit)); }
+.pill.neutral { background:var(--hover-surface); color:var(--secondary); }
+:root[data-theme] .pill.neutral { background:var(--hover-surface); color:var(--secondary); }
+.pill.quiet { margin-left:var(--space-1); }
+.services-empty { padding:var(--space-6); color:var(--muted); font-size:calc(12 * var(--redesign-unit)); text-align:center; }
+.services-empty button { margin-top:var(--space-3); }
+.service-actions-button { justify-self:end; margin-right:calc(12 * var(--redesign-unit)); min-height:calc(26 * var(--redesign-unit)); padding:0 calc(12 * var(--redesign-unit)); border:0; border-radius:var(--radius-control); background:var(--ink); color:var(--surface); font:inherit; font-size:calc(10 * var(--redesign-unit)); cursor:pointer; }
+.service-actions-button:is(:hover,:focus-visible,[aria-expanded="true"]) { opacity:.85; }
+.service-actions-button:disabled { opacity:.4; cursor:default; }
+.services-setting { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); margin-top:var(--space-3); color:var(--secondary); font-size:13px; }
+.services-setting select { width:160px; min-height:34px; padding:0 10px; border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); color:var(--text); font:inherit; }
+
+/* Dialogs reuse .application-log-dialog and .new-profile-dialog. */
+.service-dialog .service-dialog-body { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:var(--space-4); }
+.service-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(calc(190 * var(--redesign-unit)),1fr)); gap:var(--space-3); margin:0; }
+.service-facts > div { padding:var(--space-3); border:1px solid var(--border-soft); border-radius:var(--radius-control); min-width:0; }
+.service-facts dt { color:var(--muted); font-size:calc(10 * var(--redesign-unit)); text-transform:uppercase; letter-spacing:.06em; }
+.service-facts dd { margin:var(--space-1) 0 0; font-size:calc(12 * var(--redesign-unit)); color:var(--text); overflow-wrap:anywhere; }
+.service-facts dd small { display:block; margin-top:var(--space-1); color:var(--muted); font-size:calc(10.5 * var(--redesign-unit)); line-height:1.45; }
+.service-dialog h3 { margin:0; font-size:calc(13 * var(--redesign-unit)); }
+.service-sources { width:100%; border-collapse:collapse; font-size:calc(11 * var(--redesign-unit)); }
+.service-sources th { text-align:left; color:var(--muted); font-weight:500; padding:var(--space-2); border-bottom:1px solid var(--border-soft); }
+.service-sources td { padding:var(--space-2); border-bottom:1px solid var(--border-soft); vertical-align:top; overflow-wrap:anywhere; }
+.service-sources td small { display:block; color:var(--muted); }
+.service-findings { display:flex; flex-direction:column; gap:var(--space-3); }
+.service-finding { border:1px solid var(--border-soft); border-left:3px solid var(--finding-color,var(--border)); border-radius:var(--radius-control); padding:var(--space-3); display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--space-2) var(--space-4); }
+.service-finding.finding-error { --finding-color:var(--monitor-red); }
+.service-finding.finding-warning { --finding-color:var(--monitor-amber); }
+.service-finding.resolved { opacity:.75; }
+.service-finding p { margin:0; font-size:calc(12 * var(--redesign-unit)); color:var(--text); overflow-wrap:anywhere; }
+.service-finding small { display:block; color:var(--muted); font-size:calc(10.5 * var(--redesign-unit)); }
+.service-finding pre { grid-column:1 / -1; margin:0; max-height:calc(140 * var(--redesign-unit)); overflow:auto; padding:var(--space-2); border-radius:var(--radius-control); background:var(--hover-surface); font-size:calc(10.5 * var(--redesign-unit)); white-space:pre-wrap; overflow-wrap:anywhere; }
+.service-finding-actions { display:flex; gap:var(--space-2); align-items:flex-start; flex-wrap:wrap; justify-content:flex-end; }
+.service-finding-actions .error-info-field { display:block; margin:0; }
+.service-finding-actions .error-info-field select { min-width:calc(130 * var(--redesign-unit)); }
+.service-suggestion { grid-column:1 / -1; color:var(--secondary) !important; }
+.service-gap { color:var(--secondary); }
+.service-log-lines { flex:1; min-height:0; margin:0; padding:12px; border:1px solid var(--border-soft); border-radius:8px; overflow:auto; font-size:calc(12px * var(--ui-scale)); white-space:pre; }
+.service-log-lines mark { display:inline-block; min-width:100%; background:color-mix(in srgb,var(--monitor-amber) 28%,transparent); color:inherit; }
+.service-log-note { color:var(--muted); font-size:calc(11px * var(--ui-scale)); }
+.service-log-toolbar { display:flex; gap:var(--space-2); align-items:center; }
+.library-log-toolbar { justify-content:space-between; }
+.library-log-toolbar .test-model { min-height:0; padding:calc(5 * var(--redesign-unit)) calc(12 * var(--redesign-unit)); font-size:calc(11 * var(--redesign-unit)); }
+.service-log-toolbar select { min-width:200px; min-height:32px; padding:0 10px; border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); color:var(--text); font:inherit; }
+
+.service-config-dialog { width:min(calc(820 * var(--redesign-unit)),94vw); }
+.service-config-dialog .new-profile-body { max-height:66dvh; overflow:auto; font-size:calc(12 * var(--redesign-unit)); }
+.service-config-grid { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-4); }
+.service-file-rules { display:flex; flex-direction:column; gap:var(--space-2); }
+.service-file-rule { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr) auto; gap:var(--space-2); align-items:center; }
+.service-file-rule button,.service-rule-threshold button { border:0; background:none; color:var(--muted); cursor:pointer; font:inherit; }
+.service-config-dialog .new-profile-body .service-check { flex-direction:row; align-items:center; gap:var(--space-2); }
+.service-config-dialog .new-profile-body .service-check input { width:auto; }
+.service-rule-threshold { display:flex; align-items:center; gap:var(--space-2); color:var(--muted); font-size:calc(11 * var(--redesign-unit)); }
+.service-config-dialog .new-profile-body .service-rule-threshold input { width:calc(90 * var(--redesign-unit)); padding:calc(6 * var(--redesign-unit)) calc(8 * var(--redesign-unit)); }
+.service-discover-find { align-self:end; }
+.service-candidates { display:flex; flex-direction:column; gap:var(--space-2); }
+.service-candidate { display:grid; grid-template-columns:auto minmax(0,1.2fr) minmax(0,1.6fr) minmax(0,1fr); gap:var(--space-3); align-items:center; padding:var(--space-3); border:1px solid var(--border-soft); border-radius:var(--radius-control); }
+.service-config-dialog .new-profile-body .service-candidate input[type="checkbox"] { width:auto; }
+.service-candidate > div { font-size:calc(11.5 * var(--redesign-unit)); color:var(--text); min-width:0; overflow-wrap:anywhere; }
+.service-candidate small { display:block; color:var(--muted); font-size:calc(10 * var(--redesign-unit)); line-height:1.4; overflow-wrap:anywhere; }
+.service-candidate .pill { margin-right:var(--space-1); }
+@media (max-width:760px) {
+  .service-config-grid,.service-file-rule,.service-candidate { grid-template-columns:1fr; }
+}
+
+/* Payer apps box on the Logs page: the former Monitoring rows. */
+.monitor-box-payers { min-height:0; }
+.monitor-box-payers #monitoring-applications { max-height:calc(330 * var(--redesign-unit)); overflow:auto; }
+.monitor-box-payers #monitoring-update { align-self:center; }

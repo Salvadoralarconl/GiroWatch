@@ -1,4 +1,5 @@
-"""Monitoring follows the latest finished run and retains its color while running."""
+"""Payer app colours come from today's unresolved rule matches; scanning follows log changes."""
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import tempfile
@@ -30,39 +31,14 @@ class MonitoringTests(unittest.TestCase):
         monitor.request_scan({'application': name})
         self.assertIsNone(monitor.queued_applications)
 
-    def test_source_is_closed_before_classifying_initial_and_appended_reads(self):
-        import monitoring_service as monitoring
-        self.file.write_text('BEGIN PROCESS\nactivity\nEND PROCESS\n',encoding='utf-8')
-        classifier=monitoring.classifier_for({'messages':['BEGIN PROCESS','END PROCESS','activity'],'labels':['Run_Start','Run_End','Other']})
-        opened=[];original_open=Path.open;original_classify=monitoring.classify_lines
-        def tracked(path,*args,**kwargs):
-            handle=original_open(path,*args,**kwargs)
-            if path==self.file:opened.append(handle)
-            return handle
-        def classified(lines,model):
-            self.assertTrue(opened)
-            self.assertTrue(all(handle.closed for handle in opened),'Source log still open during classification')
-            return original_classify(lines,model)
-        with patch.object(Path,'open',tracked),patch.object(monitoring,'classify_lines',side_effect=classified):
-            cursor,*_=monitoring.read_updates(self.file,{},classifier,'test')
-            with original_open(self.file,'a') as file:file.write('BEGIN PROCESS\nactivity\n')
-            monitoring.read_updates(self.file,cursor,classifier,'test')
-        self.assertTrue(all(handle.closed for handle in opened))
-        with patch.object(Path,'open',tracked),patch.object(monitoring,'classify_lines',side_effect=ValueError('simulated model failure')):
-            with self.assertRaises(ValueError):
-                monitoring.read_updates(self.file,{},classifier,'test')
-        self.assertTrue(all(handle.closed for handle in opened),'Model failure leaked a source handle')
-
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.logs = self.root / 'logs' / 'FRIDAY'
         self.logs.mkdir(parents=True)
-        self.file = self.logs / '20261016.log'
+        self.file = self.logs / datetime.now().strftime('%Y%m%d.log')
         self.store = WatchStore(self.root)
-        profile = {'messages': ['BEGIN PROCESS', 'END PROCESS', 'activity', 'WARN retry', 'FAIL request', 'IGNORE expected'],
-                   'labels': ['Run_Start', 'Run_End'] + ['Other'] * 4}
-        for section, value in [('run', profile), ('folders', {'path': str(self.logs.parent), 'recursive': True}),
+        for section, value in [('folders', {'path': str(self.logs.parent), 'recursive': True}),
                                ('errors', {'rules': [{'match': 'WARN', 'severity': 'Warning'},
                                                      {'match': 'FAIL', 'severity': 'Critical'},
                                                      {'match': 'IGNORE', 'severity': 'Ignore'}]})]:
@@ -100,30 +76,64 @@ class MonitoringTests(unittest.TestCase):
         self.store.monitor.scan_once()
         return next(app for app in self.store.monitor.status()['applications'] if app['name'] == 'Monitor Test')
 
-    def test_completed_run_colors_ignore_and_error_priority(self):
+    def test_rule_matches_set_the_colour(self):
         for text, expected in [('activity', 'green'), ('IGNORE expected', 'green'),
                                ('WARN retry', 'yellow'), ('WARN retry\nFAIL request', 'red')]:
-            result = self.scan(f'BEGIN PROCESS\n{text}\nEND PROCESS')
-            self.assertEqual(result['color'], expected)
+            result = self.scan(text)
+            self.assertEqual(result['color'], expected, text)
             self.assertFalse(result['pending'])
 
-    def test_pending_run_promotes_warning_to_error_before_completion(self):
-        self.assertEqual(self.scan('BEGIN PROCESS\nWARN retry\nEND PROCESS')['color'], 'yellow')
-        result = self.scan('BEGIN PROCESS\nWARN retry\nEND PROCESS\nBEGIN PROCESS\nFAIL request')
-        self.assertEqual(result['color'], 'red')
-        self.assertTrue(result['pending'])
-        result = self.scan('BEGIN PROCESS\nWARN retry\nEND PROCESS\nBEGIN PROCESS\nFAIL request\nEND PROCESS')
-        self.assertEqual(result['color'], 'red')
+    def test_resolving_the_incident_turns_the_app_green(self):
+        self.assertEqual(self.scan('activity\nFAIL request')['color'], 'red')
+        incident = self.store.home_errors.results()['incidents'][0]
+        self.assertEqual((incident['line_number'], incident['severity']), (2, 'Error'))
+        self.assertIn('activity', self.store.home_errors.results(incident['id'])['incident']['context'])
+        self.store.home_errors.set_status({'id': incident['id'], 'status': 'Resolved'})
+        self.store.monitor.scan_once()
+        self.assertEqual(next(a for a in self.store.monitor.status()['applications'] if a['name'] == 'Monitor Test')['color'], 'green')
 
-    def test_pending_warning_turns_yellow_and_clean_run_must_finish_to_recover(self):
-        self.assertEqual(self.scan('BEGIN PROCESS\nactivity\nEND PROCESS')['color'],'green')
-        text='BEGIN PROCESS\nactivity\nEND PROCESS\nBEGIN PROCESS\nWARN retry'
-        result=self.scan(text)
-        self.assertEqual(result['color'],'yellow')
-        self.assertTrue(result['pending'])
-        text+='\nBEGIN PROCESS\nactivity'
-        self.assertEqual(self.scan(text)['color'],'yellow')
-        self.assertEqual(self.scan(text+'\nEND PROCESS')['color'],'green')
+    def test_only_todays_log_raises_incidents(self):
+        yesterday = self.logs / (datetime.now() - timedelta(days=1)).strftime('%Y%m%d.log')
+        yesterday.write_text('FAIL request\n', encoding='utf-8')
+        self.store.monitor.scan_once()
+        result = next(a for a in self.store.monitor.status()['applications'] if a['name'] == 'Monitor Test')
+        self.assertEqual(result['color'], 'green')
+        self.assertEqual(self.store.home_errors.results()['incidents'], [])
+
+    def test_unavailable_folder_is_not_green(self):
+        self.logs.rmdir()
+        self.store.monitor.scan_once()
+        result = next(a for a in self.store.monitor.status()['applications'] if a['name'] == 'Monitor Test')
+        self.assertIsNone(result['color'])
+        self.assertIn('No dated logs', result['message'])
+
+    def test_missing_error_rules_means_setup_needed(self):
+        self.store.configure({'action': 'delete', 'application': 'Monitor Test', 'section': 'errors'})
+        self.store.monitor.scan_once()
+        result = next(a for a in self.store.monitor.status()['applications'] if a['name'] == 'Monitor Test')
+        self.assertIsNone(result['color'])
+        self.assertTrue(result['message'].startswith('Setup needed'))
+
+    def test_appended_lines_are_read_once_and_partial_lines_wait(self):
+        self.scan('old activity\n' * 5000 + 'activity')
+        with self.file.open('ab') as file:
+            file.write(b'WAR')
+        self.store.monitor.scan_once()
+        self.assertEqual(self.store.home_errors.results()['incidents'], [])
+        restarted = WatchStore(self.root)  # The offset and the partial line survive a restart.
+        with self.file.open('ab') as file:
+            file.write(b'N retry\n')
+        restarted.monitor.scan_once()
+        incidents = restarted.home_errors.results()['incidents']
+        self.assertEqual([(i['line_number'], i['severity']) for i in incidents], [(5002, 'Warning')])
+
+    def test_rule_change_rereads_the_log(self):
+        self.assertEqual(self.scan('WARN retry')['color'], 'yellow')
+        self.store.configure({'action': 'save', 'application': 'Monitor Test', 'section': 'errors',
+                              'profile': {'rules': [{'match': 'WARN', 'severity': 'Ignore'}]}})
+        self.store.monitor.scan_once()
+        result = next(a for a in self.store.monitor.status()['applications'] if a['name'] == 'Monitor Test')
+        self.assertEqual(result['color'], 'green')
 
     def test_unresolved_incident_stays_visible_across_restarted_runs(self):
         self.scan('BEGIN PROCESS\nactivity\nEND PROCESS\nBEGIN PROCESS\nactivity')
@@ -135,61 +145,6 @@ class MonitoringTests(unittest.TestCase):
             self.assertEqual(next(a for a in self.store.monitor.status()['applications'] if a['name']=='Monitor Test')['color'],'red')
             incident['status']='Resolved'
             self.assertEqual(next(a for a in self.store.monitor.status()['applications'] if a['name']=='Monitor Test')['color'],'green')
-
-    def test_new_day_with_only_pending_run_keeps_persisted_previous_color(self):
-        self.assertEqual(self.scan('BEGIN PROCESS\nFAIL request\nEND PROCESS')['color'], 'red')
-        (self.logs / '20261017.log').write_text('BEGIN PROCESS\nactivity\n', encoding='utf-8')
-        restarted = WatchStore(self.root)
-        restarted.monitor.scan_once()
-        result = next(a for a in restarted.monitor.status()['applications'] if a['name'] == 'Monitor Test')
-        self.assertEqual(result['color'], 'red')
-        self.assertTrue(result['pending'])
-
-    def test_first_pending_run_and_unavailable_folder_are_not_green(self):
-        result = self.scan('BEGIN PROCESS\nactivity')
-        self.assertIsNone(result['color'])
-        self.assertTrue(result['pending'])
-        self.file.unlink()
-        self.logs.rmdir()
-        result = self.scan_missing()
-        self.assertIsNone(result['color'])
-        self.assertIn('No dated logs', result['message'])
-
-    def scan_missing(self):
-        self.store.monitor.scan_once()
-        return next(a for a in self.store.monitor.status()['applications'] if a['name'] == 'Monitor Test')
-
-    def test_unchanged_snapshot_is_not_reprocessed_and_rules_change_invalidates_cache(self):
-        self.scan('BEGIN PROCESS\nWARN retry\nEND PROCESS')
-        with patch('monitoring_service.classify_lines', side_effect=AssertionError('must use cache')):
-            self.store.monitor.scan_once()
-        self.store.configure({'action': 'save', 'application': 'Monitor Test', 'section': 'errors',
-                              'profile': {'rules': [{'match': 'WARN', 'severity': 'Ignore'}]}})
-        self.store.monitor.scan_once()
-        result = next(a for a in self.store.monitor.status()['applications'] if a['name'] == 'Monitor Test')
-        self.assertEqual(result['color'], 'green')
-
-    def test_append_only_reads_new_bytes_and_waits_for_partial_line(self):
-        prefix = 'old historical activity\n' * 10000
-        self.scan(prefix + 'BEGIN PROCESS\nactivity\nEND PROCESS')
-        first = next(a for a in self.store.monitor.status()['applications'] if a['name'] == 'Monitor Test')
-        self.assertLess(first['bytes_read'], self.file.stat().st_size)
-        with self.file.open('ab') as file:
-            file.write(b'BEGIN PROCESS\nWARN')
-        self.store.monitor.scan_once()
-        pending = next(a for a in self.store.monitor.status()['applications'] if a['name'] == 'Monitor Test')
-        self.assertEqual(pending['bytes_read'], len(b'BEGIN PROCESS\nWARN'))
-        self.assertEqual(pending['color'], 'green')
-        self.assertTrue(pending['pending'])
-        # Restart must keep the saved offset and unfinished UTF-8/line buffer.
-        restarted = WatchStore(self.root)
-        with self.file.open('ab') as file:
-            file.write(b' retry\nEND PROCESS\n')
-        restarted.monitor.scan_once()
-        result = next(a for a in restarted.monitor.status()['applications'] if a['name'] == 'Monitor Test')
-        self.assertEqual(result['bytes_read'], len(b' retry\nEND PROCESS\n'))
-        self.assertEqual(result['color'], 'yellow')
-        self.assertFalse(result['pending'])
 
     def test_scheduler_waits_one_minute_between_scans_without_real_sleep(self):
         monitor = self.store.monitor

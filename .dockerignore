@@ -1,0 +1,7 @@
+# Allow-list: anything new stays out of the image unless it is added here.
+*
+!requirements.txt
+!*.py
+!web
+*_colab*.py
+**/__pycache__

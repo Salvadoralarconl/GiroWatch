@@ -6,6 +6,7 @@ results/
 reports/qa/
 *_profiles.json
 web_data/
+/data/
 application_controls.json
 test_app_logs/
 reports/
@@ -18,3 +19,4 @@ output/
 *.pem
 *.key
 LOCAL_SETUP.md
+log_library.json

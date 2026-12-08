@@ -116,6 +116,8 @@ def send_command(action):
 
 
 def application_action(payload):
+    if sys.platform!='win32':
+        raise ValueError('Run and Restart need GiroWatch on the Windows machine that runs the application.')
     name=payload.get('application')
     profiles=json.loads((ROOT/'application_controls.json').read_text(encoding='utf-8')) if (ROOT/'application_controls.json').exists() else {}
     profile=next((value for key,value in profiles.items() if key==name),None)

@@ -6,14 +6,15 @@
   <meta name="description" content="GiroWatch application monitoring, log search, and configuration.">
   <title>GiroWatch</title>
   <link rel="icon" type="image/png" href="/assets/logo.png?v=2">
-  <link rel="stylesheet" href="/design.css?v=3">
-  <link rel="stylesheet" href="/theme.css?v=5">
+  <link rel="stylesheet" href="/design.css?v=4">
+  <link rel="stylesheet" href="/theme.css?v=9">
+  <link rel="stylesheet" href="/services.css?v=32">
   <link rel="stylesheet" href="/account.css?v=9">
   <link rel="stylesheet" href="/load-failure.css?v=1">
   <script src="/load-failure.js?v=1" defer></script>
   <script src="/account-animation.js" defer></script>
   <script src="/qrcode.min.js?v=1" defer></script>
-  <script src="/account.js?v=3" defer></script>
+  <script src="/account.js?v=22" defer></script>
 </head>
 <body>
   <main class="account-screen" id="account-screen" aria-label="GiroWatch sign in">
@@ -93,6 +94,11 @@
       <button type="button" id="settings-manual-scan">Scan now</button>
     </div></section>
       <section class="display-settings" aria-labelledby="quiet-period-title"><h3 id="quiet-period-title">Quiet period</h3><div class="quiet-options" role="group" aria-label="Quiet period"><button type="button" data-quiet="1" aria-pressed="true">1 second</button><button type="button" data-quiet="10" aria-pressed="false">10 seconds</button><button type="button" data-quiet="20" aria-pressed="false">20 seconds</button><button type="button" data-quiet="30" aria-pressed="false">30 seconds</button></div></section>
+      <section class="display-settings services-settings" aria-labelledby="services-scanning-title"><h3 id="services-scanning-title">Services monitoring</h3><p id="services-settings-state" role="status">Loading…</p>
+        <div class="notification-preferences"><label><span><strong>Automatic monitoring</strong><small>Read new or changed service log content</small></span><input type="checkbox" role="switch" id="services-automatic"></label></div>
+        <label class="services-setting">Polling interval<select id="services-poll" aria-label="Services polling interval"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></label>
+        <label class="services-setting">WEBMONITOR freshness<select id="services-fresh" aria-label="WEBMONITOR freshness window"><option value="1">1 hour</option><option value="3">3 hours</option><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></label>
+      </section>
       <div class="account-view-actions"><button type="button" data-open-view="home">Back</button></div>
     </div>
     <div class="account-view" data-account-view="appearance" hidden>
@@ -117,8 +123,7 @@
       <div class="primary-navigation">
         <a href="#home" class="nav-link active" aria-label="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg></a>
         <a href="#search" class="nav-link" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg></a>
-        <a href="#monitoring" class="nav-link" aria-label="Monitoring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="14" width="4" height="7" rx="1"/><rect x="10" y="9" width="4" height="12" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg></a>
-      </div>
+        <a href="#sources" class="nav-link" aria-label="Logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></a>      </div>
       <div class="rail-bottom">
         <div class="rail-divider"></div>
         <a class="rail-tool nav-link" href="#contacts" aria-label="Contacts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="9" r="2.5"/><path d="M8 17v-1a4 4 0 0 1 8 0v1M2 7h3M2 12h3M2 17h3"/></svg></a>
@@ -131,17 +136,17 @@
     <main class="main-panel">
       <header class="topbar">
         <div class="breadcrumb"><img id="current-icon" src="/assets/home.png" alt=""><span id="current-page">Home</span><span class="breadcrumb-divider"></span></div>
-        <div class="application-select"><button class="profile-test-button" type="button">Test</button><select aria-label="Configure application"><option>CAM</option><option>UNITELLER</option><option>DIGICEL</option><option>TERRAPAY</option></select></div>
-        <form id="order-search-form" class="order-search-form" role="search"><input id="order-search-query" aria-label="Order number" placeholder="Type an order number and press Enter" maxlength="120" required autocomplete="off"></form>
+        <div class="application-select"><select id="configuration-scope" aria-label="Configuration area"><option value="payers">Payer apps</option><option value="payerlist">Payer list</option><option value="operations">Operations</option><option value="customers">Agents</option><option value="logs">Logs</option></select></div>
+        <form id="order-search-form" class="order-search-form" role="search"><input id="order-search-query" aria-label="Search all logs" placeholder="Search all logs: order number, payer code or any text, then press Enter" minlength="3" maxlength="120" required autocomplete="off"></form>
         <div id="search-progress" class="search-progress" role="progressbar" aria-label="Searching logs" hidden><span></span></div>
         <div class="search-filter-row">
           <details class="search-date-filter" id="search-date-filter">
             <summary aria-label="Date filters"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg></summary>
             <div class="search-date-dropdown"><label>From <input type="date" id="order-search-from" aria-label="From date"></label><label>To <input type="date" id="order-search-to" aria-label="To date"></label></div>
           </details>
-          <select id="order-search-application" aria-label="Search application"><option value="">All applications</option></select>
         </div>
         <div class="monitoring-header-controls"><span id="monitoring-countdown" aria-label="Next automatic scan">--:--</span><button id="monitoring-scan-now" class="test-model monitoring-header-scan" type="button">Scan now</button></div>
+        <div class="monitoring-header-controls sources-header-controls"><span id="sources-countdown" aria-label="Log sources automatic monitoring">--:--</span><button id="sources-scan-now" class="test-model monitoring-header-scan" type="button">Scan now</button></div>
         <button type="button" class="expand-main small-icon" aria-label="Expand monitoring"><img src="/assets/expand.png" alt=""></button>
       </header>
 
@@ -151,10 +156,6 @@
           <article class="summary-card health-card">
             <div class="metric-heading"><span class="metric-icon"><img src="/assets/MAHWCiYR9YI.png" alt=""></span><span>System Health</span><span id="system-health-label" class="pill neutral">Waiting</span></div>
             <div class="metric-number" id="system-health-value">—</div><div class="health-track" id="system-health-track" role="progressbar" aria-label="Healthy applications" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-          </article>
-          <article class="summary-card logs-card">
-            <div class="metric-heading"><span class="metric-icon document-icon"><img src="/assets/MAHWCqnVPR0.png" alt=""></span><span>Runs Today</span></div>
-            <div class="metric-number" id="runs-today-count">—</div><div id="daily-runs-chart" aria-label="Completed runs over the last seven days" role="img"></div>
           </article>
           <article class="summary-card incident-card">
             <div class="metric-heading"><span class="metric-icon"><img src="/assets/MAHWCrv-G0Q.png" alt=""></span><span>Active Incidents</span><span class="pill neutral" id="active-incidents-label">Waiting</span></div>
@@ -171,19 +172,39 @@
         </section>
       </section>
 
-      <section class="monitoring-screen" aria-label="Monitoring" hidden>
-        <span id="monitoring-update" role="status" class="visually-hidden"></span>
-        <div id="monitoring-applications"></div>
+      <section class="sources-screen" aria-label="Logs" hidden>
+        <!-- Every log in one place: payer apps on top, Operations and Agents side by side, the Logs library below. -->
+        <div class="monitor-boxes">
+          <section class="monitor-box monitor-box-wide monitor-box-payers" data-category="payers" aria-labelledby="box-payers-title">
+            <header class="monitor-box-header"><div><h2 id="box-payers-title">Payer apps</h2><p>Red or amber while today's log has an unresolved error or warning from the app's error rules.</p></div><span id="monitoring-update" role="status" class="services-note"></span></header>
+            <div id="monitoring-applications"></div>
+          </section>
+          <section class="monitor-box" data-category="operations" aria-labelledby="box-operations-title">
+            <header class="monitor-box-header"><div><h2 id="box-operations-title">Operations</h2></div></header>
+            <div data-sources="operations"></div>
+          </section>
+          <section class="monitor-box" data-category="customers" aria-labelledby="box-customers-title">
+            <header class="monitor-box-header"><div><h2 id="box-customers-title">Agents</h2></div></header>
+            <div data-sources="customers"></div>          </section>
+          <!-- Logs: a reference library, not monitored. Categories and colours are set in Configuration › Logs. -->
+          <section class="monitor-box monitor-box-wide" data-category="logs" aria-labelledby="box-logs-title">
+            <header class="monitor-box-header">
+              <div><h2 id="box-logs-title">Logs</h2></div>
+              <div class="services-header-actions"><div class="incident-tabs" role="group" aria-label="Filter logs by category" data-log-filters></div></div>
+            </header>
+            <div class="log-library-grid" data-log-library role="list" aria-label="Logs"></div>
+          </section>
+        </div>
       </section>
 
       <section class="search-screen" aria-label="Search" hidden>
-        <p id="order-search-status" role="status"></p>
-        <div class="search-columns table-heading"><span>Application</span><span>Time</span><span>Message</span><span>Status</span></div>
+        <p id="order-search-status" role="status">Search every payer app, Operations, Agents and library log. Matches show which payer they belong to.</p>
+        <div id="search-payers" aria-label="Payers found"></div>
+        <div class="search-columns table-heading"><span>Payer · log</span><span>Time</span><span>Matching lines</span><span></span></div>
         <div id="order-search-results"></div>
-        <button id="order-search-more" class="test-model" type="button" hidden>Show more groups</button>
       </section>
       <section class="configuration-screen" aria-label="Configuration" hidden>
-        <div class="configuration-tabs" role="tablist" aria-label="Configuration sections"><button id="errors-tab" class="configuration-tab selected" role="tab" aria-selected="true" aria-controls="errors-settings" data-section="errors">Errors</button><button id="run-tab" class="configuration-tab" role="tab" aria-selected="false" aria-controls="run-settings" data-section="run">Run Grouping</button><button id="order-tab" class="configuration-tab" role="tab" aria-selected="false" aria-controls="order-settings" data-section="order">Order Grouping</button><button id="folders-tab" class="configuration-tab" role="tab" aria-selected="false" aria-controls="folders-settings" data-section="folders">Log Folders</button><button id="controls-tab" class="configuration-tab" role="tab" aria-selected="false" aria-controls="controls-settings" data-section="controls">Application controls</button></div>
+        <div class="configuration-tabs" role="tablist" aria-label="Configuration sections"><button id="errors-tab" class="configuration-tab selected" role="tab" aria-selected="true" aria-controls="errors-settings" data-section="errors">Errors</button><button id="folders-tab" class="configuration-tab" role="tab" aria-selected="false" aria-controls="folders-settings" data-section="folders">Log Folders</button><button id="controls-tab" class="configuration-tab" role="tab" aria-selected="false" aria-controls="controls-settings" data-section="controls">Application controls</button></div>
         <div class="configuration-layout">
         <aside class="profile-folders" aria-label="Application profiles"><div class="folder-heading"><h2>Application profiles <span id="folder-count"></span></h2><button class="new-profile-button" type="button" aria-label="Create a new profile">+</button></div><div id="profile-folder-list"></div></aside>
         <div class="profile-editor">
@@ -194,11 +215,6 @@
           <button class="add-example" type="button">+ Add error rule</button>
           <div class="configuration-card-footer"><span class="preview-label" role="status">Not configured</span><button class="configuration-save" type="button">Save error rules</button></div>
         </div>
-        <div class="configuration-card" id="run-settings" role="tabpanel" aria-labelledby="run-tab" hidden>
-          <div class="example-columns"><label>Run_Start examples<textarea placeholder="Enter run-start messages, one per line"></textarea></label><label>Run_End examples<textarea placeholder="Enter run-end messages, one per line"></textarea></label></div>
-          <label class="other-examples">Other examples<textarea placeholder="Enter regular log messages, one per line"></textarea></label>
-          <div class="configuration-card-footer"><span class="preview-label" role="status">Not configured</span><button class="configuration-save" type="button">Save run profile</button></div>
-        </div>
         <div class="configuration-card" id="folders-settings" role="tabpanel" aria-labelledby="folders-tab" hidden>
           <label class="other-examples">Root folder<input id="folder-path" aria-label="Log root folder" placeholder="S:\GIROSOL\PYINT\CAM\APPLOG"></label>
           <div class="folder-options"><label class="folder-recursive"><input id="folder-recursive" type="checkbox" checked> Include subfolders</label>
@@ -206,13 +222,23 @@
           <pre id="folder-check-results" role="status"></pre>
           <div class="configuration-card-footer"><span class="preview-label" role="status">Not configured</span><div class="configuration-actions"><button class="test-model" id="check-folder" type="button">Check folder</button><button class="configuration-save" id="save-folder" type="button">Save folder profile</button></div></div>
         </div>
-        <div class="configuration-card" id="order-settings" role="tabpanel" aria-labelledby="order-tab" hidden>
-          <label class="model-select">Selected model<select aria-label="Order grouping model"><option value="">Model not selected</option><option value="naive_bayes">Word-pair Naive Bayes</option><option value="nearest_example">TF-IDF nearest example</option><option value="linear_svm">TF-IDF Linear SVM · backup</option></select></label>
-          <div class="example-columns"><label>Order_Start examples<textarea placeholder="Enter order-start messages, one per line"></textarea></label><label>Order_End examples<textarea placeholder="Enter order-end messages, one per line"></textarea></label></div>
-          <label class="other-examples">Other examples<textarea placeholder="Enter regular log messages, one per line"></textarea></label>
-          <div class="configuration-card-footer"><span class="preview-label" role="status">Not configured</span><div class="configuration-actions"><button class="test-model" type="button">Test another model</button><button class="configuration-save" type="button">Save model to profile</button></div></div>
         </div>
         </div>
+        <!-- Payer list: the payer directory Search uses, pasted from Excel. -->
+        <div class="configuration-layout payer-list-config" hidden>
+          <div class="configuration-card payer-list-card">
+            <div class="payer-list-head"><div><h3>Payer list</h3><p>Copy the rows from Excel, heading row included, and paste them here. Columns are matched by heading: Main Payer, Py Code, Destin Country, Currency, Delivery, Name, Order Distribution, Interface Name, Interface Type, Partner Name, Partner Distribution, Phone Number, Email. Blank columns are ignored. Search links a log to a payer by Interface Name (the payer app's name) and by Py Code or Main Payer appearing in the log.</p></div><span id="payer-list-count" class="pill neutral">—</span></div>
+            <textarea id="payer-list-paste" aria-label="Paste payer rows from Excel" rows="6" placeholder="Paste from Excel: Main Payer&#9;Py Code&#9;Destin Country&#9;…"></textarea>
+            <div class="configuration-card-footer payer-list-footer"><span class="preview-label" id="payer-list-state" role="status"></span><div class="configuration-actions"><select id="payer-list-mode" aria-label="Import mode"><option value="merge">Add or update rows</option><option value="replace">Replace the whole list</option></select><button class="test-model" id="payer-list-clear" type="button">Clear list</button><button class="configuration-save" id="payer-list-import" type="button">Import pasted rows</button></div></div>
+            <input id="payer-list-filter" type="search" aria-label="Filter payers" placeholder="Filter payers…">
+            <div class="payer-list-table" id="payer-list-table" role="region" aria-label="Payer list" tabindex="0"></div>
+          </div>
+        </div>
+        <!-- Configuration for the Log sources boxes; shown when the area dropdown is not Payer apps. -->
+        <div class="configuration-tabs source-config-tabs" role="tablist" aria-label="Log source configuration sections" hidden><button class="configuration-tab selected" role="tab" aria-selected="true" data-source-tab="errors">Errors</button><button class="configuration-tab" role="tab" aria-selected="false" data-source-tab="details">Source details</button></div>
+        <div class="configuration-layout source-configuration" hidden>
+          <aside class="profile-folders" aria-label="Log sources"><div class="folder-heading"><h2><span data-source-config-title>Sources</span> <span data-source-config-count></span></h2><button class="new-profile-button" type="button" data-source-config-add aria-label="Add a log source">+</button></div><div data-source-config-list></div></aside>
+          <div class="profile-editor"><div class="configuration-card source-config-card" data-source-config-detail></div></div>
         </div>
       </section>
       <section class="contacts-screen" aria-label="Application contacts" hidden>
@@ -229,7 +255,7 @@
       </main>
 
     <aside class="logs-panel" aria-label="Logs monitored">
-      <header class="sidebar-topbar"><h2>Logs Monitored</h2><a href="#monitoring" class="small-icon" aria-label="Open Monitoring"><img src="/assets/expand.png" alt=""></a></header>
+      <header class="sidebar-topbar"><h2>Logs Monitored</h2><a href="#sources" class="small-icon" aria-label="Open Logs"><img src="/assets/expand.png" alt=""></a></header>
       <div class="application-list" id="sidebar-monitoring-applications"></div>
       <button type="button" class="scan-button" id="sidebar-monitoring-scan">Scan</button>
     </aside>
@@ -240,25 +266,12 @@
   <div id="configuration-status" class="configuration-status" role="status" hidden></div>
   <div class="profile-context-menu" role="menu" aria-label="Profile actions" hidden><p class="context-profile-name"></p><button role="menuitem" type="button" data-profile-action="edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 15Z"/></svg>Edit</button><button role="menuitem" type="button" data-profile-action="copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></svg>Copy</button><div class="context-divider"></div><button class="context-delete" role="menuitem" type="button" data-profile-action="delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>Delete</button></div>
   <dialog class="new-profile-dialog" aria-labelledby="new-profile-title">
-    <div class="new-profile-header"><div><h2 id="new-profile-title">New order grouping profile</h2><p>Create an application profile with your own examples.</p></div><button class="close-profile-dialog" type="button" aria-label="Close new profile popup">×</button></div>
+    <div class="new-profile-header"><div><h2 id="new-profile-title">New profile</h2><p></p></div><button class="close-profile-dialog" type="button" aria-label="Close new profile popup">×</button></div>
     <div class="new-profile-body"><label>Application name<input placeholder="e.g. UNITELLER" aria-label="New profile application name"></label>
       <div class="new-folder-fields" hidden><label>Root folder<input aria-label="New log root folder" placeholder="S:\GIROSOL\PYINT\CAM\APPLOG"></label><label class="folder-recursive"><input type="checkbox" checked aria-label="New folder include subfolders"> Include subfolders</label><small>Find .log files inside this application’s folder and its subfolders.</small></div>
-      <label class="new-profile-model">Order grouping model<select aria-label="New profile order model"><option value="naive_bayes">Word-pair Naive Bayes</option><option value="nearest_example">TF-IDF nearest example</option><option value="linear_svm">TF-IDF Linear SVM · backup</option></select><small>This model will appear on the application’s profile folder.</small></label>
-      <div class="new-profile-boundaries"><label><span id="new-start-label">Order_Start examples</span><textarea aria-labelledby="new-start-label" placeholder="Enter one example per line"></textarea></label><label><span id="new-end-label">Order_End examples</span><textarea aria-labelledby="new-end-label" placeholder="Enter one example per line"></textarea></label></div>
-      <label class="new-other-examples">Other examples<textarea placeholder="Enter regular log messages, one per line"></textarea></label>
       <div class="new-error-fields" hidden><div class="new-error-rule-rows"></div><button class="new-add-rule add-example" type="button">+ Add error rule</button></div>
     </div>
     <div class="new-profile-footer"><span></span><div><button class="cancel-new-profile" type="button">Cancel</button><button class="configuration-save" type="button">Create profile</button></div></div>
-  </dialog>
-  <dialog class="test-profile-dialog new-profile-dialog" aria-labelledby="test-title">
-    <div class="new-profile-header"><h2 id="test-title">Test application</h2><button type="button" class="close-test-dialog close-profile-dialog" aria-label="Close test">×</button></div>
-    <div class="new-profile-body">
-      <label>Log source<select id="test-source"><option value="folder">Latest log from saved folder</option><option value="upload">Upload logs</option></select></label>
-      <label id="test-upload-row">Log files<input id="test-files" type="file" accept=".log,.txt" multiple></label>
-      <label id="test-model-row" hidden>Test model<select id="test-model"><option value="">Saved profile model</option><option value="naive_bayes">Word-pair Naive Bayes</option><option value="nearest_example">TF-IDF nearest example</option><option value="linear_svm">TF-IDF Linear SVM · backup</option></select></label>
-      <pre id="test-output" role="status"></pre><div id="test-downloads"></div>
-    </div>
-    <div class="new-profile-footer"><span></span><button class="configuration-save" type="button" id="start-profile-test">Test &amp; download</button></div>
   </dialog>
 
 </body>

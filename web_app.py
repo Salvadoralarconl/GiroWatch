@@ -2,6 +2,7 @@ r"""Run the local website: .\.venv\Scripts\python.exe web_app.py"""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -11,6 +12,8 @@ from application_control import application_action
 from accounts import Accounts, AccountError
 
 ROOT = Path(__file__).resolve().parent
+# Profiles and web_data live beside the code unless a server deployment points elsewhere.
+DATA_ROOT = Path(os.environ.get('GIROWATCH_DATA_DIR') or ROOT)
 
 
 def perform_application_action(store, payload):
@@ -25,6 +28,8 @@ def perform_application_action(store, payload):
 
 def make_handler(store, accounts=None):
     accounts = accounts or Accounts(store.root)
+    # Server names people may browse to, as an explicit list so DNS rebinding stays blocked.
+    server_names = {name.strip().casefold() for name in os.environ.get('GIROWATCH_ALLOWED_HOSTS', '').split(',') if name.strip()}
     class Handler(BaseHTTPRequestHandler):
         def send(self, status, body, content_type='application/json; charset=utf-8', cookie=None):
             if not isinstance(body, bytes):
@@ -41,7 +46,9 @@ def make_handler(store, accounts=None):
             self.wfile.write(body)
 
         def allowed_host(self):
-            return self.headers.get('Host') in (f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}')
+            host = self.headers.get('Host') or ''
+            return (host in (f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}')
+                    or host.rsplit(':', 1)[0].casefold() in server_names)
 
         def do_GET(self):
             if not self.allowed_host():
@@ -68,17 +75,32 @@ def make_handler(store, accounts=None):
                 if path == '/api/home-errors':
                     query = parse_qs(urlparse(self.path).query)
                     return self.send(200, store.home_errors.results(query.get('id', [''])[0]))
-                if path == '/api/home-stats':
-                    return self.send(200, store.run_stats.results())
                 if path == '/api/profile':
                     query = parse_qs(urlparse(self.path).query)
                     return self.send(200, store.profile(query.get('section', [''])[0], query.get('application', [''])[0]))
+                if path == '/api/services':
+                    return self.send(200, store.services.status())
+                if path in ('/api/service', '/api/service-log'):
+                    query = parse_qs(urlparse(self.path).query)
+                    service_id = query.get('id', [''])[0]
+                    if path == '/api/service':
+                        return self.send(200, store.services.details(service_id))
+                    return self.send(200, store.services.log_context(service_id, query.get('finding', [''])[0],
+                                                                     query.get('source', [''])[0]))
+                if path == '/api/log-library':
+                    return self.send(200, store.log_library.library())
+                if path == '/api/log-library-view':
+                    query = parse_qs(urlparse(self.path).query)
+                    return self.send(200, store.log_library.view(query.get('id', [''])[0]))
                 if path == '/api/search':
                     query = parse_qs(urlparse(self.path).query)
-                    return self.send(200, store.search(query.get('q', [''])[0], query.get('application', [''])[0], query.get('offset', ['0'])[0], query.get('start', [''])[0], query.get('end', [''])[0]))
+                    return self.send(200, store.search(query.get('q', [''])[0], query.get('start', [''])[0], query.get('end', [''])[0]))
+                if path == '/api/payers':
+                    return self.send(200, store.payers())
                 # Explicit asset list: profile files and arbitrary paths are never served.
                 assets = {'/': ('design.html', 'text/html'), '/design.js': ('design.js', 'text/javascript'),
                           '/design.css': ('design.css', 'text/css'), '/theme.css': ('theme.css', 'text/css'),
+                          '/services.js': ('services.js', 'text/javascript'), '/log-library.js': ('log-library.js', 'text/javascript'), '/services.css': ('services.css', 'text/css'),
                           '/account.js': ('account.js', 'text/javascript'), '/account.css': ('account.css', 'text/css'),
                           '/account-animation.js': ('account-animation.js', 'text/javascript'),
                           '/load-failure.js': ('load-failure.js', 'text/javascript'), '/load-failure.css': ('load-failure.css', 'text/css'),
@@ -107,9 +129,9 @@ def make_handler(store, accounts=None):
                 if path != '/api/account' and not accounts.current_user(self.headers.get('Cookie')):
                     return self.send(401, {'error': 'Sign in to continue.'})
                 size = int(self.headers.get('Content-Length', '0'))
-                limit = 4096 if path == '/api/account' else 25 * 1024 * 1024
+                limit = 4096 if path == '/api/account' else 6 * 1024 * 1024
                 if not 0 < size <= limit:
-                    return self.send(413, {'error': 'Choose a file smaller than 25 MB.'})
+                    return self.send(413, {'error': 'Send less than 6 MB at a time.'})
                 payload = json.loads(self.rfile.read(size))
                 if not isinstance(payload, dict):
                     raise ValueError('Expected a JSON object.')
@@ -119,14 +141,21 @@ def make_handler(store, accounts=None):
                 if getattr(store, 'local_test_mode', False):
                     from local_test_mode import allow_test_request
                     allow_test_request('POST', urlparse(self.path).path)
-                routes = {'/api/configure': store.configure, '/api/test-configuration': store.test_configuration,
+                routes = {'/api/configure': store.configure, '/api/payers': store.payers,
                           '/api/application-action': lambda payload: perform_application_action(store, payload),
                           '/api/contacts': store.contacts,
                           '/api/home-error-status': store.home_errors.set_status,
                           '/api/monitoring-scan': store.monitor.request_scan,
                           '/api/monitoring-settings': store.monitor.configure_scanning,
                           '/api/folder-profile': store.folder_profile,
-                          '/api/scan': store.scan, '/api/demo': lambda _: store.demo(), '/api/alert': store.set_alert}
+                          '/api/service-profile': store.services.save_profile,
+                          '/api/service-discover': store.services.discover,
+                          '/api/service-add': store.services.add_candidates,
+                          '/api/service-scan': store.services.request_scan,
+                          '/api/service-finding-status': store.services.set_finding_status,
+                          '/api/service-settings': store.services.configure,
+                          '/api/log-library': store.log_library.save,
+                          '/api/log-library-reveal': store.log_library.reveal}
                 route = routes.get(urlparse(self.path).path)
                 if not route:
                     return self.send(404, {'error': 'Not found.'})
@@ -141,6 +170,7 @@ def make_handler(store, accounts=None):
 
 def main():
     parser = argparse.ArgumentParser(description='GiroWatch local browser interface')
+    parser.add_argument('--host', default=os.environ.get('GIROWATCH_HOST', '127.0.0.1'), help='Address to listen on')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--local-test', action='store_true', help='Use fictional applications with server access and application controls blocked')
     parser.add_argument('--test-windows', action='store_true', help='Open desktop simulators (requires --local-test)')
@@ -153,13 +183,14 @@ def main():
         test_session = tempfile.TemporaryDirectory(prefix='girowatch-local-test-')
         store = LocalTestStore(Path(test_session.name))
     else:
-        store = WatchStore(ROOT)
+        store = WatchStore(DATA_ROOT)
         store.monitor.restore_settings()
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(store, Accounts(ROOT)))
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(store, Accounts(DATA_ROOT)))
     if args.local_test and args.test_windows:
         store.open_simulators()
     store.monitor.start()
-    print(f'GiroWatch is ready at http://127.0.0.1:{args.port}', flush=True)
+    store.services.start()
+    print(f'GiroWatch is ready at http://{args.host}:{args.port}', flush=True)
     print('LOCAL TEST MODE: only local TEST simulators and logs; production access blocked.' if args.local_test else 'Scanning controls are available in Settings. Press Ctrl+C to stop.', flush=True)
     try:
         server.serve_forever()
@@ -167,6 +198,7 @@ def main():
         pass
     finally:
         store.monitor.stop()
+        store.services.stop()
         server.server_close()
         if args.local_test:
             store.close()

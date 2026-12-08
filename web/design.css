@@ -501,6 +501,8 @@ select:disabled { cursor:default; }
 .error-info-field select[data-status="Investigating"], .custom-select-menu button[data-status="Investigating"] { background-color:#cbdaee; color:#3669a3; }
 #home-error-info:not([hidden]) { display:flex; flex-direction:column; }
 #home-error-info > :not(.error-info-preview) { flex-shrink:0; }
+/* Lines that raised the error, inside the whole run's log. */
+.error-info-preview mark { background:color-mix(in srgb,var(--status-yellow,#f5b301) 30%,transparent); color:inherit; border-radius:2px; }
 .error-info-preview { margin:0; flex:1 0 130px; min-height:130px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; border:1px solid var(--border-soft); border-radius:6px; font-size:11px; line-height:1.6; }
 #home-error-info { font-size:max(15px,calc(10.4 * var(--u))); }
 #home-error-info :is(h3,dt,dd,.error-info-field,textarea,select,.error-info-preview),

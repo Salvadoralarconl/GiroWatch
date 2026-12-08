@@ -2,9 +2,9 @@
 
 **A local Windows dashboard that turns application logs into a clearer view of runs, orders, and incidents.**
 
-GiroWatch combines lightweight machine-learning models, configurable error rules,
-and Windows application integration to help operators monitor multiple processing
-interfaces from one place. Four fictional desktop applications are included for
+GiroWatch combines configurable error rules, one place for every log, a search
+across all of them that names the payer behind each match, and Windows application
+integration to help operators monitor multiple processing interfaces. Four fictional desktop applications are included for
 testing the workflow without connecting to live business systems.
 
 ## Why GiroWatch was created
@@ -22,12 +22,12 @@ not just a matching word or an isolated error line.
 GiroWatch was created to reduce that manual investigation. Its goals are to:
 
 - Bring application health and incidents into one dashboard.
-- Separate long log files into processing runs and individual order occurrences.
+- Keep every log (payer apps, Operations, Agents, reference logs) on one page.
+- Search all of them at once and show which payer a match belongs to.
 - Preserve the context needed to investigate repeated attempts and failures.
-- Adapt to different applications through labeled examples and configuration.
 - Show live activity separately from the last assessed log result.
 - Offer optional access to existing application Run and Restart controls.
-- Keep log processing local, without requiring a cloud AI service.
+- Keep log processing local, using only the Python standard library.
 
 GiroWatch supports monitoring and investigation. It does not replace the source
 applications, their transaction systems, or their developers' diagnostics.
@@ -36,87 +36,44 @@ applications, their transaction systems, or their developers' diagnostics.
 
 | Area | What it provides |
 | --- | --- |
-| Home | System health, seven days of completed-run counts, active incidents, and today's error log. |
-| Monitoring | Application rows prioritized by Error, Warning, then Stable, with alphabetical ordering within each group. |
+| Home | System health, active incidents, and today's error log. |
+| Logs | One page for every log: payer apps (status from their error rules), Operations and Agents (read-only monitoring of `ERRORLOG`, see [docs/SERVICES_MONITORING.md](docs/SERVICES_MONITORING.md)), and the Logs reference library. |
 | Live activity | Countdown badges and animated status rings for connected applications. |
-| Order search | Date-filtered searches returning complete grouped order occurrences and their original log context. |
-| Incident review | Severity, active/resolved status, supporting logs, and configurable explanatory messages. |
-| Configuration | Per-application error rules, run grouping, order grouping, log folders, and application controls. |
+| Search | Searches every log for an order number, payer code or any text over a date range, shows the lines around each match, and identifies the payer from the payer list. |
+| Incident review | Severity, active/resolved status, supporting log lines, and configurable explanatory messages. |
+| Configuration | Per-application error rules, log folders and application controls; the payer list; Log sources settings. |
 | Actions | Individual Scan, Logs, Run, and Restart actions where supported and configured. |
 | Contacts | Application-specific support and payer contact information stored locally. |
 | Settings | Automatic scanning, quiet periods, in-app notifications, light/dark/system themes, and 80%/100%/120% display sizes. |
 
-## Machine learning: how it works
+## Search and the payer list
 
-GiroWatch uses **machine-learning models (ML models)** implemented with
-**scikit-learn**. These are lightweight supervised text classifiers, not large
-language models, masked language models, or generative chatbots. They run on the
-CPU and do not require a GPU, AI API key, or external model provider.
+Search reads every log GiroWatch knows about: each payer app's log folder,
+every Operations and Agents source, and every entry in the Logs library. It
+matches the text you type as a whole word (searching `ABC12` does not return
+`ABC123`), from today by default or over a date range of up to three months, and
+returns the lines around each match. Files are opened read-only with a shared
+handle; a folder that does not answer within a few seconds is skipped and named
+in the results.
 
-### Application-specific labeled examples
+Each match is linked to a payer from **Configuration › Payer list**. Copy the
+payer table from Excel, heading row included, and paste it there. Columns are
+matched by heading (Main Payer, Py Code, Destin Country, Currency, Delivery,
+Name, Order Distribution, Interface Name, Interface Type, Partner Name, Partner
+Distribution, Phone Number, Email); blank columns are ignored. A match is linked:
 
-An operator provides representative messages and labels through Configuration.
-Run profiles use:
+1. to the payer whose **Py Code** or **Main Payer** appears in the matched lines, or
+2. otherwise, to every payer whose **Interface Name** is the payer app the log belongs to.
 
-```text
-Run_Start  -> a message beginning a processing cycle
-Run_End    -> a message completing a processing cycle
-Other      -> ordinary messages inside or around a cycle
-```
+The payer list is stored in `web_data/payers.json`, which is never committed.
 
-Order profiles separately use `Order_Start`, `Order_End`, and `Other` to identify
-individual order activity within a run. Classifiers predict boundary labels;
-deterministic grouping logic then builds the run/order groups. Original log
-lines remain available for investigation.
+## Error detection is rule-based
 
-For example, a fictional run profile could contain:
-
-| Training message | Label |
-| --- | --- |
-| `BEGIN PROCESS` | Run_Start |
-| `LOGIN OK` | Other |
-| `SENDING ORDERS` | Other |
-| `END PROCESS` | Run_End |
-
-Each application can have its own examples and selected order classifier rather
-than forcing every log format through one shared profile.
-
-### Supported models
-
-| Task / option | Implementation | Role |
-| --- | --- | --- |
-| Run grouping | CountVectorizer + Multinomial Naive Bayes | Classify run boundaries and ordinary lines. |
-| Order grouping: Word-pair Naive Bayes | Word and word-pair counts + Multinomial Naive Bayes | Identify order boundaries using familiar message patterns. |
-| Order grouping: Nearest example | TF-IDF + one-nearest-neighbor with cosine distance | Use the label of the most similar training example. |
-| Order grouping: Linear SVM | TF-IDF + LinearSVC | An alternative classifier for comparison on an application's examples. |
-
-Timestamp prefixes are removed before classification. Order-message cleaning
-also removes supported order-ID patterns to reduce dependence on a particular
-transaction identifier. The original text is retained in the grouped results.
-
-The selected order model is saved with the application's profile. Models are
-trained from saved examples when needed; some runtime paths cache them for reuse.
-Profiles store examples and settings, not a continually learning neural network.
-
-### Error detection is rule-based
-
-After grouping, explicit text-match rules determine **Warning**, **Critical**, or
-**Ignore** findings. Critical findings appear as errors in the UI. Rules can
-include a display message, troubleshooting notes, and case-sensitive matching.
-
-**ML identifies log structure; configured rules identify the errors.** GiroWatch
-does not independently understand every payer response or guarantee that an order
-was accepted, paid, or settled.
-
-### How results improve
-
-Better, more representative labeled examples can improve grouping for that
-application. Adding another application does not automatically improve the
-existing classifiers. There is no automatic training from every scan.
-
-Changed log formats, unfamiliar messages, and new business response codes need
-review and profile updates. No universal accuracy percentage is claimed: validate
-each application against representative logs before relying on its results.
+Explicit text-match rules determine **Warning**, **Critical**, or **Ignore**
+findings. Critical findings appear as errors in the UI. Rules can include a
+display message, troubleshooting notes, and case-sensitive matching. GiroWatch
+does not independently understand every payer response or guarantee that an
+order was accepted, paid, or settled.
 
 ## How monitoring works
 
@@ -124,24 +81,20 @@ each application against representative logs before relying on its results.
    `YYYYMMDD.log` files, including weekday subfolders when configured.
 2. **Watch for changes:** inspect file metadata without reading content on every
    check.
-3. **Wait for readiness:** automatic scanning currently waits for a connected
+3. **Wait for readiness:** automatic scanning waits for a connected
    application's waiting state and the selected quiet period: 1, 10, 20, or
    30 seconds. Without a readable waiting state, use manual Scan.
-4. **Read updates:** incremental readers retain offsets and partial-line buffers
-   and handle file rotation/replacement. Source handles close before ML analysis.
-5. **Group and assess:** application examples identify boundaries, then configured
-   rules assess findings and update incident state.
-6. **Display results:** the browser polls status and shows health, incidents, and
-   supported live application activity.
-
-Live countdowns are read from supported application displays, not predicted from
-historical run intervals. A running process, an active processing cycle, a
-completed cycle, and a successful order are different facts.
+4. **Read updates:** only lines appended since the last scan are read; the
+   offset and any partial line survive restarts, and a rewritten file is read
+   again from the start.
+5. **Assess:** each new line is matched against the app's error rules. Every
+   Warning or Critical match in today's log becomes an incident that stays
+   Active until someone marks it Resolved.
+6. **Display results:** an app is red while it has an unresolved error today,
+   amber for an unresolved warning, and green otherwise.
 
 System health averages application scores: Stable = 100%, Warning = 50%, and
 Error = 0%. Unknown applications currently contribute zero to this calculation.
-The overall health label follows score thresholds; incident counts separately
-show unresolved findings.
 
 ## Quick start with the test applications
 
@@ -197,12 +150,13 @@ editing.
 
 ### Try the workflow
 
-1. Open **Monitoring** and select **Actions -> Run** on a test app.
+1. Open **Logs** and select **Actions -> Run** on a test app.
 2. Watch its countdown become **Running** and its status indicator animate.
 3. In **Settings**, select a quiet period and resume automatic scanning.
-4. After processing finishes, check its assessment and completed-run count.
+4. After processing finishes, check its status and Home's error log.
 5. Open **Actions -> Logs** to inspect the original simulated messages.
-6. Try **Restart**, or search a fictional order ID copied from the logs.
+6. Search `T100` or a fictional order ID such as `90000000000000002C00`; each
+   match names its fictional TEST payer.
 
 Press **Ctrl+C** in the server terminal to stop. Do not start multiple copies on
 the same port. Add `--port 8766` if you need a separate port.
@@ -218,21 +172,15 @@ it writes simulated logs under `test_app_logs/`.
 ```
 
 Regular mode reads locally saved profiles. Live company profiles, log files,
-contacts, executable paths, and runtime state are excluded from this repository.
-Some generic run examples are bundled, but a fresh clone is not a configured
-live installation.
+contacts, the payer list, executable paths, and runtime state are excluded from
+this repository. A fresh clone is not a configured live installation.
 
 | Configuration tab | What you supply |
 | --- | --- |
 | Errors | Match phrases/codes, severity, display messages, and optional notes. |
-| Run Grouping | Labeled Run_Start, Run_End, and Other examples. |
-| Order Grouping | Labeled Order_Start, Order_End, and Other examples, plus a classifier. |
 | Log Folders | Root log folder and whether to include subfolders. |
 | Application controls | Executable, working folder, process name, window title, menu/command names, and close timeout. |
-
-The configuration Test workflow evaluates saved profiles against uploaded logs
-or a configured source. It exports grouped runs, grouped orders, and profile JSON
-for review without replacing the live monitoring state.
+| Payer list (area dropdown) | The payer table pasted from Excel; used by Search. |
 
 ### External Windows controls
 
@@ -259,20 +207,19 @@ fictional test mode for development.
 
 ## Architecture
 
-The backend uses Python's standard-library HTTP server and JSON persistence.
-The frontend uses HTML, CSS, and JavaScript with no build step. scikit-learn
-provides the vectorizers and classifiers.
+The backend uses only the Python standard library: its HTTP server and JSON
+persistence. The frontend uses HTML, CSS, and JavaScript with no build step.
 
 | Component | Responsibility |
 | --- | --- |
 | `web/design.html`, `web/design.css`, `web/design.js` | UI, settings, log dialogs, and configuration editors. |
 | `web_app.py` | Local server and API routes. |
 | `web_service.py` | Profiles, contacts, configuration, and service coordination. |
-| `girowatch_core.py` | ML-backed run and order grouping. |
-| `error_review.py` | Configured error matching and assessment. |
-| `monitoring_service.py` | Incremental reads, readiness checks, automatic scans, and status. |
-| `home_errors.py`, `run_stats.py` | Incident tracking and completed-run statistics. |
-| `historical_search.py`, `order_search.py` | Historical grouping, caching, and occurrence search. |
+| `error_review.py` | Configured error matching. |
+| `monitoring_service.py` | Change watching, readiness checks, automatic scans, and status. |
+| `home_errors.py` | Incremental reads of today's payer logs and incident tracking. |
+| `log_search.py`, `payers.py` | Search across every log, and the payer list that links matches to payers. |
+| `service_monitoring.py`, `log_library.py` | Operations/Agents log sources and the Logs library. |
 | `application_control.py`, `cam_control.ps1`, `cam_accessibility.cs` | External Windows integration and live display reading. |
 | `local_test_mode.py`, `simulator_controls.py`, `test_simulator.py` | Isolated test environment and fictional applications. |
 | `tests/` | Python and JavaScript regression tests. |
@@ -292,7 +239,7 @@ Get-ChildItem tests/js/*.cjs | ForEach-Object { node $_.FullName }
 node tests/actions_menu.test.cjs
 ```
 
-Tests cover grouping, search, configuration persistence, incident handling,
+Tests cover search and payer linking, configuration persistence, incident handling,
 incremental reads and handle closure, scanning settings, test-mode boundaries,
 simulator behavior, and selected UI logic. Fictional fixtures and temporary
 folders keep tests independent of live company data. Passing tests do not
@@ -301,12 +248,12 @@ establish production accuracy for an application's real logs.
 ## Current scope and limitations
 
 - GiroWatch is an actively developed local Windows application.
-- The server binds to **localhost**. Authentication, remote hosting, and multi-user
-  access controls are not implemented; do not expose it to a network as-is.
+- The server binds to **localhost** by default. To host it on a server, follow
+  [docs/DOCKER.md](docs/DOCKER.md); traffic is plain HTTP, so keep it on a trusted network.
 - A scan reflects readable logs, not guaranteed real-time delivery or settlement.
-- Closing log handles before classification reduces their lifetime but cannot
+- Closing log handles before rule matching reduces their lifetime but cannot
   guarantee compatibility with another application's exclusive file access.
-- New formats and business codes require suitable examples, rules, and validation.
+- New formats and business codes require suitable error rules and validation.
 - Restarting an app does not repair an external service, payer failure, or order.
 - Production logs, credentials, customer records, contacts, and machine-specific
   settings must remain out of Git. `.gitignore` excludes common local data, but

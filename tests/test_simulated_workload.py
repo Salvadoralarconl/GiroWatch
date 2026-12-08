@@ -27,14 +27,3 @@ class WorkloadTests(unittest.TestCase):
         self.assertEqual(sum(level == 'ERROR' for _, level in events), 1)
         self.assertEqual(sum('SIMULATED ORDER SUCCESS' in message for message, _ in events), 19)
         self.assertTrue(any('completed=19 failed=1' in message for message, _ in events))
-
-    def test_monitoring_treats_the_entire_batch_as_one_run(self):
-        import tempfile
-        from local_test_mode import LocalTestStore
-        from monitoring_service import classifier_for, classify_lines
-        with tempfile.TemporaryDirectory() as root:
-            store = LocalTestStore(root)
-            lines = [message for message, _ in build_run_events('TEST CAM', 12, 'Stable', 'TESTBATCH')]
-            labels = classify_lines(lines, classifier_for(store.profiles()[0]['TEST CAM']))
-            self.assertEqual([i for i, label in enumerate(labels) if label == 'Run_Start'], [0])
-            self.assertEqual([i for i, label in enumerate(labels) if label == 'Run_End'], [len(lines)-1])

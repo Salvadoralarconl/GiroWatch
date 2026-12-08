@@ -1,0 +1,29 @@
+services:
+  girowatch:
+    build: .
+    image: girowatch:latest
+    container_name: girowatch
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/New_York}
+      GIROWATCH_ALLOWED_HOSTS: ${GIROWATCH_ALLOWED_HOSTS:?Set GIROWATCH_ALLOWED_HOSTS in .env}
+    ports:
+      - "${GIROWATCH_PORT:-8765}:8765"
+    volumes:
+      # Profiles and web_data (accounts, contacts, monitoring state).
+      - ${GIROWATCH_DATA_PATH:-./data}:/data
+      # The GIROSOL log share. Read-only here and in the mount options.
+      - type: volume
+        source: girosol
+        target: /mnt/girosol
+        read_only: true
+        volume:
+          nocopy: true
+
+volumes:
+  girosol:
+    driver: local
+    driver_opts:
+      type: ${GIROSOL_MOUNT_TYPE:-cifs}
+      device: ${GIROSOL_SHARE:?Set GIROSOL_SHARE in .env}
+      o: ${GIROSOL_MOUNT_OPTIONS:?Set GIROSOL_MOUNT_OPTIONS in .env}

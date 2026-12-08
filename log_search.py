@@ -1,0 +1,286 @@
+"""Search every log GiroWatch knows about and say which payer each match belongs to.
+
+Sources: payer app folders (Configuration › Log Folders), Log sources services
+(Operations, Agents) and the Logs library. Files are read with a shared,
+read-only handle and never changed. Plain text matching, no models.
+"""
+from collections import deque
+from datetime import date, datetime, timedelta
+import fnmatch
+import hashlib
+import os
+from pathlib import Path
+import queue
+import re
+import threading
+import time
+
+import service_logs as logs
+from payers import PayerMatcher, PayerDirectory, norm
+
+BEFORE = AFTER = 12          # context lines kept around each match
+MAX_BLOCK_LINES = 120
+MAX_HITS_PER_FILE = 40
+MAX_RESULTS = 300
+MAX_FILE_BYTES = 256 * 1024 * 1024
+MAX_FILES_PER_SOURCE = 400
+WORKERS = 6
+LIST_SECONDS = 20
+SEARCH_SECONDS = 90
+CHUNK = 1024 * 1024
+NAME_DATE = re.compile(r'(?<!\d)(20\d{2})[-_.]?([01]\d)[-_.]?([0-3]\d)(?!\d)')
+CATEGORY_LABELS = {'operations': 'Operations', 'customers': 'Agents', 'agencies': 'Agencies', 'systems': 'Systems'}
+
+
+def date_range(start, end):
+    today = datetime.now().astimezone().date()
+    try:
+        first = date.fromisoformat(start) if start else today
+        last = date.fromisoformat(end) if end else (first if start else today)
+    except ValueError as error:
+        raise ValueError('Choose valid From and To dates.') from error
+    if first > last:
+        raise ValueError('From must be on or before To.')
+    if (last - first).days > 93:
+        raise ValueError('Search up to three months at a time.')
+    return first, last
+
+
+def name_date(filename):
+    match = NAME_DATE.search(filename)
+    if match:
+        try:
+            return date(int(match[1]), int(match[2]), int(match[3]))
+        except ValueError:
+            return None
+    return None
+
+
+def entry_time(line):
+    for spec in logs.PRESETS.values():
+        if spec['start'] is not None and (match := spec['start'].match(line)):
+            return logs.parse_time(match.group(1)) or ''
+    return ''
+
+
+def collect_sources(store):
+    """Every place a log can be: (owner, kind, label, folder, recursive, patterns, excludes, redact)."""
+    from web_service import read_json
+    test_mode = getattr(store, 'local_test_mode', False)
+    sources = []
+    for name, folder in read_json(store.root / 'folder_profiles.json', {}).items():
+        sources.append({'name': name, 'kind': 'payer', 'label': 'Payer app', 'application': name,
+                        'folder': folder['path'], 'recursive': folder.get('recursive', True),
+                        'patterns': ['*.log', '*.txt'], 'exclude': [], 'redact': False})
+    for profile in store.services.profiles():
+        label = CATEGORY_LABELS.get(profile.get('category'), 'Log source')
+        for rule in profile.get('files', []):
+            pattern = rule['name'].replace('{date}', '*').replace('{folder}', '*') or '*'
+            any_folder = rule['folder'] == '*'
+            sources.append({'name': profile['name'], 'kind': 'service', 'label': label, 'application': profile['name'],
+                            'folder': profile['root'] if any_folder else str(Path(profile['root']) / rule['folder']),
+                            'recursive': any_folder or profile.get('recursive', False),
+                            'patterns': [pattern], 'exclude': profile.get('exclude', []), 'redact': True})
+    library = store.log_library.library()
+    categories = {item['id']: item['name'] for item in library.get('categories', [])}
+    for item in library.get('logs', []):
+        sources.append({'name': item['name'], 'kind': 'library', 'label': categories.get(item.get('category'), 'Logs'),
+                        'application': item['name'], 'folder': item['path'], 'recursive': False,
+                        'patterns': ['*.log', '*.txt'], 'exclude': [], 'redact': True})
+    if test_mode:
+        allowed = []
+        for source in sources:
+            try:
+                if source['kind'] != 'payer':
+                    store.services.check_path(source['folder'])
+                allowed.append(source)
+            except ValueError:
+                pass
+        sources = allowed
+    return sources
+
+
+def list_files(source, first, last):
+    """Files of one source that can hold entries between first and last."""
+    root = Path(source['folder'])
+    since = datetime.combine(first, datetime.min.time()).timestamp()
+    if root.is_file():
+        candidates = [root]
+    elif root.is_dir():
+        candidates = []
+        for directory, children, names in os.walk(root, followlinks=False):
+            children[:] = [child for child in children if not Path(directory, child).is_symlink()]
+            for name in names:
+                if any(fnmatch.fnmatch(name.casefold(), pattern.casefold()) for pattern in source['patterns']) \
+                        and not any(fnmatch.fnmatch(name.casefold(), pattern.casefold()) for pattern in source['exclude']):
+                    candidates.append(Path(directory, name))
+            if not source['recursive']:
+                break
+    else:
+        raise FileNotFoundError(f'{source["name"]}: folder unavailable ({root})')
+    chosen = []
+    for path in candidates:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        day = name_date(path.name)
+        if day is not None and not first <= day <= last:
+            continue
+        if stat.st_mtime < since:
+            continue  # Not written since the From date.
+        chosen.append((stat.st_mtime, path, stat.st_size))
+    chosen.sort(reverse=True)
+    return chosen[:MAX_FILES_PER_SOURCE], len(chosen) > MAX_FILES_PER_SOURCE
+
+
+def search_file(path, pattern, size):
+    """Return blocks of lines around each match, reading at most MAX_FILE_BYTES from the end."""
+    start = max(0, size - MAX_FILE_BYTES)
+    blocks, current, previous, number, truncated = [], None, deque(maxlen=BEFORE), 0, False
+    with logs.open_shared(path) as handle:
+        handle.seek(start)
+        remainder = b''
+        skip_first = start > 0
+        while True:
+            chunk = handle.read(CHUNK)
+            data = remainder + chunk
+            if not chunk:
+                parts, remainder = ([data] if data else []), b''
+            else:
+                parts = data.split(b'\n')
+                remainder = parts.pop()
+            for raw in parts:
+                if skip_first:
+                    skip_first = False
+                    continue  # A cut line at the start of a tail read.
+                number += 1
+                text = logs.decode_line(raw)
+                matched = pattern.search(text) is not None
+                if current is not None and current['remaining'] > 0 and len(current['lines']) < MAX_BLOCK_LINES:
+                    current['lines'].append(text)
+                    if matched:
+                        current['hits'].append(len(current['lines']) - 1)
+                        current['remaining'] = AFTER
+                    else:
+                        current['remaining'] -= 1
+                elif matched:
+                    if len(blocks) >= MAX_HITS_PER_FILE:
+                        truncated = True
+                        break
+                    current = {'start_line': number - len(previous), 'lines': list(previous) + [text],
+                               'hits': [len(previous)], 'remaining': AFTER}
+                    blocks.append(current)
+                previous.append(text)
+            if truncated or not chunk:
+                break
+    return blocks, truncated, start > 0
+
+
+def run_parallel(tasks, seconds):
+    """Run (key, function) tasks on daemon threads; tasks still waiting on a drive at the deadline are abandoned."""
+    work, results, lock, done = queue.Queue(), {}, threading.Lock(), threading.Event()
+    for task in tasks:
+        work.put(task)
+    remaining = [len(tasks)]
+    if not tasks:
+        return results, []
+
+    def worker():
+        while True:
+            try:
+                key, function = work.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                value = ('ok', function())
+            except Exception as error:  # Reported to the user as a warning.
+                value = ('error', error)
+            with lock:
+                results[key] = value
+                remaining[0] -= 1
+                if not remaining[0]:
+                    done.set()
+
+    for _ in range(min(WORKERS, len(tasks))):
+        threading.Thread(target=worker, name='girowatch-search', daemon=True).start()
+    done.wait(seconds)
+    with lock:
+        return dict(results), [key for key, _ in tasks if key not in results]
+
+
+def search_all_logs(store, query, start='', end=''):
+    query = str(query or '').strip()
+    if len(query) < 3 or len(query) > 120:
+        raise ValueError('Type 3 to 120 characters to search.')
+    first, last = date_range(start, end)
+    pattern = re.compile(r'(?<![A-Za-z0-9])' + re.escape(query) + r'(?![A-Za-z0-9])', re.I)
+    began = time.monotonic()
+    warnings = []
+    sources = collect_sources(store)
+    listed, late = run_parallel([(index, lambda s=source: list_files(s, first, last)) for index, source in enumerate(sources)], LIST_SECONDS)
+    for index in late:
+        warnings.append(f'{sources[index]["name"]}: the drive did not respond, so it was skipped.')
+    files = []
+    for index, (status, value) in sorted(listed.items()):
+        if status == 'error':
+            warnings.append(f'{sources[index]["name"]}: {value}')
+            continue
+        chosen, cut = value
+        if cut:
+            warnings.append(f'{sources[index]["name"]}: only the newest {MAX_FILES_PER_SOURCE} files were searched.')
+        files.extend((sources[index], mtime, path, size) for mtime, path, size in chosen)
+    # The same file can belong to more than one source (e.g. a library entry pointing at a payer folder).
+    unique, seen_paths = [], set()
+    for item in files:
+        key = str(item[2]).casefold()
+        if key not in seen_paths:
+            seen_paths.add(key)
+            unique.append(item)
+    files = unique
+    found, late = run_parallel([(index, lambda p=path, z=size: search_file(p, pattern, z)) for index, (_, _, path, size) in enumerate(files)],
+                               max(5, SEARCH_SECONDS - (time.monotonic() - began)))
+    if late:
+        warnings.append(f'{len(late)} file(s) took too long to read and were skipped: ' + ', '.join(files[i][2].name for i in late[:5]))
+    from web_service import read_json
+    matcher = PayerMatcher(PayerDirectory(store.root).load()['payers'])
+    contacts = read_json(store.root / 'web_data' / 'contacts.json', {})
+    results = []
+    for index, (status, value) in sorted(found.items()):
+        source, mtime, path, size = files[index]
+        if status == 'error':
+            warnings.append(f'{path.name}: {value}')
+            continue
+        blocks, truncated, tail_only = value
+        if truncated:
+            warnings.append(f'{path.name}: more than {MAX_HITS_PER_FILE} matches; only the first {MAX_HITS_PER_FILE} are shown.')
+        if tail_only:
+            warnings.append(f'{path.name}: only the last {MAX_FILE_BYTES // (1024 * 1024)} MB were searched.')
+        for block in blocks:
+            lines = [logs.redact(line) if source['redact'] else line for line in block['lines']]
+            hit_lines = [block['lines'][i] for i in block['hits']]
+            application = source['application'] if source['kind'] == 'payer' else ''
+            payers = matcher.match(application, block['lines'])
+            app_contacts = next((value for name, value in contacts.items() if norm(name) == norm(source['application'])), [])
+            results.append({
+                'id': hashlib.sha256(f'{path}:{block["start_line"]}'.encode()).hexdigest()[:16],
+                'source': source['name'], 'kind': source['kind'], 'label': source['label'],
+                'file': str(path), 'filename': path.name, 'modified': datetime.fromtimestamp(mtime).isoformat(timespec='seconds'),
+                'start_line': block['start_line'], 'lines': lines, 'hits': block['hits'],
+                'time': next((t for line in hit_lines if (t := entry_time(line))), ''),
+                'payers': payers, 'contacts': app_contacts})
+    results.sort(key=lambda item: (item['time'] or item['modified'], item['modified'], item['start_line']), reverse=True)
+    total = len(results)
+    summary = {}
+    for item in results:
+        for payer in item['payers']:
+            key = norm(payer.get('py_code')) or norm(payer.get('main_payer'))
+            entry = summary.setdefault(key, {**{k: v for k, v in payer.items() if k != 'reason'}, 'matches': 0, 'reasons': []})
+            entry['matches'] += 1
+            if payer['reason'] not in entry['reasons']:
+                entry['reasons'].append(payer['reason'])
+    return {'query': query, 'start': first.isoformat(), 'end': last.isoformat(),
+            'files_searched': len(found), 'sources': len(sources), 'total': total,
+            'results': results[:MAX_RESULTS], 'truncated': total > MAX_RESULTS,
+            'payers': sorted(summary.values(), key=lambda item: -item['matches']),
+            'warnings': warnings[:20]}

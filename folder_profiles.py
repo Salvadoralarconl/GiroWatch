@@ -5,6 +5,17 @@ from datetime import datetime
 from pathlib import Path
 
 
+def source_date(filename):
+    """The date in a YYYYMMDD.log name, or None."""
+    match = re.search(r'(\d{8})\.log$', str(filename), re.I)
+    if match:
+        try:
+            return datetime.strptime(match[1], '%Y%m%d').date()
+        except ValueError:
+            pass
+    return None
+
+
 def validate_folder_profile(payload):
     application = str(payload.get('application', '')).strip()
     path = str(payload.get('path', '')).strip()

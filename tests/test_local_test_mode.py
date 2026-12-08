@@ -16,21 +16,19 @@ from accounts import Accounts
 
 
 class LocalTestModeTests(unittest.TestCase):
-    def test_seed_orders_are_searchable_alongside_live_simulator_logs(self):
+    def test_sample_and_live_simulator_logs_are_searchable_with_test_payers(self):
         with tempfile.TemporaryDirectory() as folder:
             store = LocalTestStore(Path(folder))
             self.addCleanup(store.close)
-            query = '90000000000000002C00'
-            self.assertEqual(store.search(query)['total'], len(TEST_APPS))
+            result = store.search('90000000000000002C00')
+            self.assertEqual(len({item['source'] for item in result['results']}), len(TEST_APPS))
+            self.assertEqual({p['main_payer'] for p in result['payers']}, {f'TEST PAYER {n}' for n in range(1, 5)})
             name = TEST_APPS[0]
-            logs = store.simulators.root / name / 'logs'
-            for message in ('BEGIN PROCESS', 'ORDER START: LIVE123',
-                            'Working on order #: LIVE123', 'ORDER END: LIVE123', 'END PROCESS'):
-                write_event(logs, message)
-            store.monitor.scan_once({name})
-            self.assertEqual(store.search(query, name)['total'], 1)
-            self.assertEqual(store.search('LIVE123', name)['total'], 1)
-            self.assertEqual(store.search(query, start='2000-01-01', end='2000-01-01')['total'], 0)
+            write_event(store.simulators.root / name / 'logs', 'Working on order #: LIVE123')
+            found = store.search('LIVE123')
+            self.assertEqual(found['total'], 1)
+            self.assertEqual(found['results'][0]['payers'][0]['interface_name'], name)
+            self.assertEqual(store.search('90000000000000002C00', '2000-01-01', '2000-01-01')['total'], 0)
 
     def test_pause_resume_only_watch_isolated_test_folders(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -62,7 +60,6 @@ class LocalTestModeTests(unittest.TestCase):
                 state = store.state()
                 self.assertTrue(state['local_test_mode'])
                 self.assertEqual([a['name'] for a in state['applications']], list(TEST_APPS))
-                self.assertEqual(len(state['datasets']), 4)
                 status = store.monitor.status()
                 self.assertTrue(all(a['control_available'] and not a['process_running'] for a in status['applications']))
                 cam.assert_not_called()
@@ -81,7 +78,7 @@ class LocalTestModeTests(unittest.TestCase):
 
     def test_blocks_all_external_access_routes_before_dispatch(self):
         for method, route in [('POST', '/api/folder-profile'),
-                              ('POST', '/api/configure'), ('POST', '/api/test-configuration'),
+                              ('POST', '/api/configure'), ('POST', '/api/scan'),
                               ('POST', '/api/unknown-route')]:
             with self.subTest(route=route), self.assertRaisesRegex(ValueError, 'Local test mode'):
                 allow_test_request(method, route)

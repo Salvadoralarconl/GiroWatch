@@ -1,24 +1,7 @@
-"""Entirely fictional Girosol-style data; never added to real training profiles."""
+"""Entirely fictional Girosol-style log text and error rules for local test mode."""
 
 
 def demo_fixture():
-    run_other = ['> LOGIN HQ ...', '> GETTING Girosol ORDER INFORMATION ...',
-                 'Sucess!', 'Working on order #:', 'Payer response:',
-                 'Status of the order: PENDING', 'Status of the order: PAID',
-                 'INFO', '> INITIALIZING TIME ...', '> SENDING ORDER TO INTERBANK ...',
-                 '> MAKING PAYMENT CONFIRMATION at Girosol ...',
-                 'Success: HQ payment confirmation!', '> PROCESSING ORDER IN GIROSOL WS...',
-                 'Success: processed order Code: 0', 'Info: Working on order number',
-                 'Info: Order has been sent to payer. Response Code: 10.10.05 Msg:Your remittance will be sent immediately.',
-                 'Info: Connection to Interbank API successful.']
-    starts = ['> GETTING Girosol ORDER INFORMATION ...', 'Info: Working on order number']
-    ends = ['INFO', 'Info: Order has been sent to payer. Response Code: 10.10.05 Msg:Your remittance will be sent immediately.']
-    other = [m for m in run_other if m not in starts + ends] + ['BEGIN PROCESS', 'END PROCESS']
-    run_profile = {'messages': ['BEGIN PROCESS', 'END PROCESS'] + run_other,
-                   'labels': ['Run_Start', 'Run_End'] + ['Other'] * len(run_other)}
-    order_profile = {'messages': starts + ends + other,
-                     'labels': ['Order_Start'] * 2 + ['Order_End'] * 2 + ['Other'] * len(other),
-                     'selected_model': 'nearest_example'}
     lines = []
 
     def add(minute, *messages):
@@ -26,7 +9,7 @@ def demo_fixture():
 
     def order(minute, number, extra=None, paid=False, end=True):
         add(minute, '> GETTING Girosol ORDER INFORMATION ...', 'Sucess!',
-            f'Working on order #: 9000000000000000{number}C00', 'Payer response:')
+            f'Working on order #: 9000000000000000{number}C00', 'Payer code: PAYERCODE', 'Payer response:')
         if extra:
             add(minute, *extra)
         add(minute, 'Status of the order: PAID' if paid else 'Status of the order: PENDING')
@@ -60,5 +43,4 @@ def demo_fixture():
         {'match': 'ERROR E300', 'severity': 'Critical', 'message': 'Demo: processing halted.'},
         {'match': 'ERROR E400', 'severity': 'Critical', 'message': 'Demo: connection requires review.'},
     ]
-    return {'text': '\n'.join(lines), 'run_profile': run_profile,
-            'order_profile': order_profile, 'rules': rules}
+    return {'text': '\n'.join(lines), 'rules': rules}

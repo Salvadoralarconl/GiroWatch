@@ -1,10 +1,8 @@
-/* Manual application profiles, isolated tests, and exactly three JSON exports. */
+/* Payer app profiles, the Logs page, Search across every log, Home and Contacts. */
 'use strict';
 let profileCatalog = [], selectedApplication = '', selectedSection = 'errors', profileRequest = 0;
-const modelNames = {naive_bayes:'Naive Bayes',nearest_example:'Nearest example',linear_svm:'Linear SVM · backup'};
-const profileFields = {errors:'error_profile',run:'run_profile',order:'order_profile',folders:'folder_profile',controls:'control_profile'};
+const profileFields = {errors:'error_profile',folders:'folder_profile',controls:'control_profile'};
 const drafts = new Map();
-let testDownloads = [];
 const $ = selector => document.querySelector(selector);
 function updateGreeting() {
   const hour=new Date().getHours();
@@ -52,16 +50,16 @@ async function api(url, payload, options={}) {
   if (!response.ok) throw new Error(result.error || 'Request failed.');
   return result;
 }
+let localTestMode=false;
 async function refreshCatalog(application = selectedApplication) {
   const state = await api('/api/state');
   if (state.local_test_mode) {
+    localTestMode=true;
     document.title='GiroWatch · Local test mode';
   }
   profileCatalog = state.applications;
-  const select = $('[aria-label="Configure application"]');
-  select.replaceChildren(...profileCatalog.map(item => new Option(item.name,item.name)));
-  selectedApplication = profileCatalog.find(item => item.name === application)?.name || select.value;
-  select.value = selectedApplication;
+  // The top-bar dropdown chooses the configuration area; payer apps are picked from the profile list.
+  selectedApplication = profileCatalog.find(item => item.name === application)?.name || profileCatalog[0]?.name || '';
   await renderFolders();
 }
 
@@ -100,39 +98,18 @@ function readRules(list) {
     message: row.querySelectorAll('input')[1].value.trim(), notes:row.querySelector('textarea').value, case_sensitive: row.querySelector('[type=checkbox]').checked
   })).filter(rule => rule.match || rule.message);
 }
-function examplesProfile(fields, section, model) {
-  const prefix = section === 'run' ? 'Run' : 'Order';
-  const profile = {messages:[],labels:[]};
-  [`${prefix}_Start`,`${prefix}_End`,'Other'].forEach((label,index) => {
-    fields[index].value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).forEach(message => {
-      profile.messages.push(message); profile.labels.push(label);
-    });
-  });
-  if (section === 'order') profile.selected_model = model;
-  return profile;
-}
 function readEditor() {
   const card = $(`#${selectedSection}-settings`);
   if (selectedSection === 'errors') return {rules:readRules(card.querySelector('.error-rule-rows'))};
   if (selectedSection === 'folders') return {path:$('#folder-path').value.trim(),recursive:$('#folder-recursive').checked};
-  if(selectedSection==='controls')return Object.fromEntries([...card.querySelectorAll('[data-control-field]')].map(input=>[input.dataset.controlField,input.type==='number'?Number(input.value):input.value.trim()]));
-  return examplesProfile([...card.querySelectorAll('textarea')],selectedSection,card.querySelector('select')?.value);
+  return Object.fromEntries([...card.querySelectorAll('[data-control-field]')].map(input=>[input.dataset.controlField,input.type==='number'?Number(input.value):input.value.trim()]));
 }
 function fillEditor(section, profile) {
   const card = $(`#${section}-settings`);
   if (section === 'errors') return fillErrorRules(profile?.rules || []);
   if(section==='controls') {card.querySelectorAll('[data-control-field]').forEach(input=>input.value=profile?.[input.dataset.controlField]??(input.type==='number'?10:''));return;}
-  if (section === 'folders') {
-    $('#folder-path').value = profile?.path || ''; $('#folder-recursive').checked = profile?.recursive !== false;
-    $('#folder-check-results').textContent = ''; return;
-  }
-  const prefix = section === 'run' ? 'Run' : 'Order';
-  const fields = [...card.querySelectorAll('textarea')];
-  [`${prefix}_Start`,`${prefix}_End`,'Other'].forEach((label,index) => {
-    fields[index].value = (profile?.messages || []).filter((_,i) => profile.labels[i] === label).join('\n');
-    fields[index].readOnly = false;
-  });
-  if (section === 'order') { card.querySelector('select').disabled = false; card.querySelector('select').value = profile?.selected_model || 'naive_bayes'; }
+  $('#folder-path').value = profile?.path || ''; $('#folder-recursive').checked = profile?.recursive !== false;
+  $('#folder-check-results').textContent = '';
 }
 async function loadSelectedProfile() {
   const request = ++profileRequest, section = selectedSection, application = selectedApplication;
@@ -159,9 +136,9 @@ async function renderFolders() {
     button.className = `profile-folder${application.name === selectedApplication ? ' selected' : ''}`;
     button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/><path d="M3 9h18"/></svg><span><strong></strong><small></small></span>';
     button.querySelector('strong').textContent = application.name;
-    button.querySelector('small').textContent = !application[profileFields[selectedSection]]?'Not configured':selectedSection === 'order' ? modelNames[application.selected_model] || 'Select model' : 'Saved profile';
+    button.querySelector('small').textContent = application[profileFields[selectedSection]] ? 'Saved profile' : 'Not configured';
     button.setAttribute('aria-pressed',String(application.name === selectedApplication)); button.setAttribute('aria-haspopup','menu');
-    const select = () => { selectedApplication = application.name; $('[aria-label="Configure application"]').value = application.name; return renderFolders(); };
+    const select = () => { selectedApplication = application.name; return renderFolders(); };
     button.addEventListener('click',select);
     button.addEventListener('contextmenu',async event => {
       event.preventDefault(); await select();
@@ -178,29 +155,40 @@ function showPage() {
   const requested = location.hash.slice(1);
   // Settings moved into the account pop-up; old links open it there.
   if (requested === 'settings') { history.replaceState(null, '', '#home'); window.openAccountView?.('settings'); }
-  const page = ['home','monitoring','search','configuration','contacts'].includes(requested) ? requested : 'home';
+  // Monitoring and Services now live on the one Logs page.
+  if (requested === 'services' || requested === 'monitoring') { history.replaceState(null, '', '#sources'); return showPage(); }
+  const page = ['home','sources','search','configuration','contacts'].includes(requested) ? requested : 'home';
   $('.sonda-shell').dataset.page = page;
-  for (const name of ['home','monitoring','search','configuration','contacts']) {
+  for (const name of ['home','sources','search','configuration','contacts']) {
     $(`.${name}-screen`).hidden = name !== page;
     const link = $(`.nav-link[href="#${name}"]`); link.classList.toggle('active',name===page);
     if (name===page) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current');
   }
-  $('#current-page').textContent = page[0].toUpperCase()+page.slice(1);
+  $('#current-page').textContent = page==='sources'?'Logs':page[0].toUpperCase()+page.slice(1);
   $('#current-icon').src = `/assets/${page==='configuration'||page==='contacts'?'layout':page}.png`;
-  if(page==='contacts')$('#current-icon').src='data:image/svg+xml,'+encodeURIComponent($('.nav-link[href="#contacts"] svg').outerHTML.replace('<svg','<svg xmlns="http://www.w3.org/2000/svg"'));
+  if(page==='contacts'||page==='sources')$('#current-icon').src='data:image/svg+xml,'+encodeURIComponent($(`.nav-link[href="#${page}"] svg`).outerHTML.replace('<svg','<svg xmlns="http://www.w3.org/2000/svg"'));
   document.title = `GiroWatch · ${$('#current-page').textContent}`;
 }
 window.addEventListener('hashchange',showPage); showPage();
-document.querySelectorAll('.configuration-tab').forEach(tab => tab.addEventListener('click',async () => {
+document.querySelectorAll('.configuration-tab[data-section]').forEach(tab => tab.addEventListener('click',async () => {
   selectedSection = tab.dataset.section;
   // Keep the chosen application when changing sections, including unconfigured sections.
-  document.querySelectorAll('.configuration-tab').forEach(button => {
+  document.querySelectorAll('.configuration-tab[data-section]').forEach(button => {
     const selected=button===tab; button.classList.toggle('selected',selected); button.setAttribute('aria-selected',String(selected));
     document.getElementById(button.getAttribute('aria-controls')).hidden=!selected;
   });
   await renderFolders();
 }));
-$('[aria-label="Configure application"]').addEventListener('change',event => { selectedApplication=event.target.value; renderFolders(); });
+$('#configuration-scope').addEventListener('change',event => {
+  const area=event.target.value, payers=area==='payers', list=area==='payerlist', sources=!payers&&!list;
+  $('.configuration-tabs:not(.source-config-tabs)').hidden=!payers;
+  $('.configuration-layout:not(.source-configuration):not(.payer-list-config)').hidden=!payers;
+  $('.payer-list-config').hidden=!list;
+  $('.source-config-tabs').hidden=!sources;
+  $('.source-configuration').hidden=!sources;
+  if(list)loadPayerList();
+  if(sources)window.renderSourceConfiguration?.(area);
+});
 $('.profile-editor').addEventListener('input', () => {
   if (!selectedApplication) return;
   drafts.set(draftKey(),readEditor());
@@ -223,18 +211,13 @@ $('.add-example').addEventListener('click',() => { fillErrorRules([...readRules(
 
 async function openNew(copy = false) {
   if(selectedSection==='controls'){notify('Choose an application, fill in its controls, and save.');return;}
-  const section=selectedSection, order=section==='order', errors=section==='errors', folders=section==='folders';
+  const section=selectedSection, errors=section==='errors', folders=section==='folders';
   const dialog=$('.new-profile-dialog');
   const profile=copy ? (await api(`/api/profile?${new URLSearchParams({application:selectedApplication,section})}`)).profile : null;
-  $('#new-profile-title').textContent=`${copy?'Copy':'New'} ${{run:'run grouping',order:'order grouping',errors:'error',folders:'log folder'}[section]} profile`;
+  $('#new-profile-title').textContent=`${copy?'Copy':'New'} ${{errors:'error',folders:'log folder'}[section]} profile`;
   $('.new-profile-header p').textContent=''; $('.new-profile-footer > span').textContent='';
   $('[aria-label="New profile application name"]').value=copy ? `${selectedApplication} Copy` : '';
-  $('.new-folder-fields').hidden=!folders; $('.new-profile-model').hidden=!order;
-  $('.new-profile-boundaries').hidden=errors||folders; $('.new-other-examples').hidden=errors||folders; $('.new-error-fields').hidden=!errors;
-  $('#new-start-label').textContent=`${order?'Order':'Run'}_Start examples`; $('#new-end-label').textContent=`${order?'Order':'Run'}_End examples`;
-  const fields=[...dialog.querySelectorAll('textarea')], prefix=order?'Order':'Run';
-  [`${prefix}_Start`,`${prefix}_End`,'Other'].forEach((label,index) => fields[index].value=(profile?.messages||[]).filter((_,i)=>profile.labels[i]===label).join('\n'));
-  $('[aria-label="New profile order model"]').value=profile?.selected_model||'naive_bayes';
+  $('.new-folder-fields').hidden=!folders; $('.new-error-fields').hidden=!errors;
   $('[aria-label="New log root folder"]').value=profile?.path||''; $('[aria-label="New folder include subfolders"]').checked=profile?.recursive!==false;
   fillErrorRules(profile?.rules||[],$('.new-error-rule-rows'));
   dialog.showModal();
@@ -248,8 +231,7 @@ $('.new-profile-footer .configuration-save').addEventListener('click',async even
     const application=$('[aria-label="New profile application name"]').value.trim(), section=selectedSection;
     let profile;
     if(section==='folders') profile={path:$('[aria-label="New log root folder"]').value.trim(),recursive:$('[aria-label="New folder include subfolders"]').checked};
-    else if(section==='errors') profile={rules:readRules($('.new-error-rule-rows'))};
-    else profile=examplesProfile([...$('.new-profile-dialog').querySelectorAll('textarea')],section,$('[aria-label="New profile order model"]').value);
+    else profile={rules:readRules($('.new-error-rule-rows'))};
     const result=await api('/api/configure',{action:'save',create:true,application,section,profile});
     $('.new-profile-dialog').close(); await refreshCatalog(result.application); notify('Profile created.');
   } catch(error) { $('.new-profile-footer > span').textContent=error.message; } finally {button.disabled=false;}
@@ -277,115 +259,107 @@ $('#check-folder').addEventListener('click',async event=>{
   } catch(error){$('#folder-check-results').textContent=error.message;} finally{button.disabled=false;}
 });
 
-// Testing uses saved profiles; selecting another test model never changes the saved choice.
-function openTest(compare = false) {
-  if(!selectedApplication) return notify('Create an application profile first.');
-  if([...drafts.keys()].some(key=>key.startsWith(`${selectedApplication}\n`))) return notify('Save the changes for this application before testing.');
-  const application=profileCatalog.find(item=>item.name===selectedApplication);
-  if(!application?.run_profile) return notify('Create a run profile for this application before testing.');
-  $('#test-title').textContent=`Test · ${selectedApplication}`;
-  $('#test-source').value=application.folder_profile?'folder':'upload';
-  $('#test-model').value=''; $('#test-model-row').hidden=!compare;
-  $('#test-output').textContent=''; $('#test-downloads').replaceChildren(); testDownloads=[];
-  $('#test-upload-row').hidden=$('#test-source').value!=='upload';
-  $('#test-files').value=''; $('#start-profile-test').disabled=false;
-  $('.test-profile-dialog').showModal();
-}
-$('.profile-test-button').addEventListener('click',()=>openTest());
-$('#order-settings .test-model').addEventListener('click',()=>openTest(true));
-$('.close-test-dialog').addEventListener('click',()=>$('.test-profile-dialog').close());
-$('#test-source').addEventListener('change',()=>$('#test-upload-row').hidden=$('#test-source').value!=='upload');
-function downloadJSON(file) {
-  const url=URL.createObjectURL(new Blob([JSON.stringify(file.data,null,2)],{type:'application/json'}));
-  const link=document.createElement('a'); link.href=url; link.download=file.filename; document.body.append(link); link.click(); link.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),60000);
-}
-$('#start-profile-test').addEventListener('click',async event=>{
-  const button=event.currentTarget; button.disabled=true; $('#test-output').textContent='Testing…'; $('#test-downloads').replaceChildren();
-  try {
-    const payload={application:selectedApplication,source:$('#test-source').value};
-    if($('#test-model').value) payload.model=$('#test-model').value;
-    if(payload.source==='upload') {
-      const files=[...$('#test-files').files];
-      if(!files.length) throw new Error('Choose a raw log file.');
-      if(files.reduce((sum,file)=>sum+file.size,0)>20*1024*1024) throw new Error('Choose logs smaller than 20 MB in total.');
-      payload.files=await Promise.all(files.map(async file=>({filename:file.name,text:await file.text()})));
-    }
-    const result=await api('/api/test-configuration',payload); testDownloads=result.downloads;
-    const s=result.summary;
-    $('#test-output').textContent=`${s.sources.map(item=>item.filename).join("\n")}\n${s.files} file(s) · ${s.runs} runs · ${s.orders} order groups\n${s.pending_files} file(s) with a pending final run${s.orders_assessed?'':'\nOrder profile missing: order grouping was not assessed.'}${s.errors_assessed?'':'\nError rules missing: error detection was not assessed.'}\nThree JSON downloads prepared. If your browser blocks automatic downloads, use the buttons below.`;
-    testDownloads.forEach(file=>{
-      const link=document.createElement('button'); link.type='button'; link.className='test-model'; link.textContent=`Download ${file.kind}`;
-      link.addEventListener('click',()=>downloadJSON(file)); $('#test-downloads').append(link);
-    });
-    // Some browsers block multiple automatic downloads; the three buttons remain available.
-    testDownloads.forEach(downloadJSON);
-  } catch(error){$('#test-output').textContent=error.message;} finally{button.disabled=false;}
-});
 refreshCatalog().catch(error=>notify(error.message,null,true));
 
-// Render original lines with textContent: log contents are never treated as HTML.
-let searchRequest = 0, searchOffset = null, activeSearch = null;
+// Search reads every log on request (payer apps, Operations, Agents, the Logs library).
+// Log text is always set with textContent, never treated as HTML.
+let searchRequest = 0, activeSearch = null;
 // The header sits outside the scrolling results; reserve the same scrollbar space.
 function alignSearchColumns() {
   const results=$('#order-search-results');
   $('.search-screen > .table-heading').style.paddingRight=`${results.offsetWidth-results.clientWidth}px`;
 }
 new ResizeObserver(alignSearchColumns).observe($('#order-search-results'));
-// Start with today's local logs; the date filters still allow historical searches.
+// Start with today's logs; the date filter allows up to three months.
 const searchToday=new Date();
 const searchTodayValue=`${searchToday.getFullYear()}-${String(searchToday.getMonth()+1).padStart(2,'0')}-${String(searchToday.getDate()).padStart(2,'0')}`;
 $('#order-search-from').value=searchTodayValue;
 $('#order-search-to').value=searchTodayValue;
 $('#search-date-filter').classList.add('has-dates');
-function renderOrderOccurrence(group) {
-  const card = document.createElement('article'); card.className='search-run';
-  const app = document.createElement('div'); app.className='search-app';
-  const name = document.createElement('strong'); name.textContent=group.application;
-  const meta = document.createElement('small'); meta.textContent=`Run ${group.run_number} · Group ${group.group_number}\n${group.run_time}\n${group.source_file}`;
-  app.append(name,meta);
-  const lines = document.createElement('div'); lines.className='search-log-lines';
-  group.lines.forEach(line=>{
-    const row=document.createElement('div'), time=document.createElement('span'), message=document.createElement('span');
-    const match=line.match(/^(\d{2}\/\d{2}\/\d{4})\s+(\d{2}:\d{2}:\d{2}\s+[AP]M)\s+(.*)$/);
-    time.textContent=match?match[2]:'';
-    message.textContent=match?match[3]:line; row.append(time,message); lines.append(row);
-  });
-  const status=document.createElement('div'); status.className='search-run-status';
-  const pill=document.createElement('span'); pill.className=`pill ${{Successful:'stable',Error:'error',Incomplete:'warning','Not assessed':'investigating'}[group.outcome]}`;
-  pill.textContent=group.outcome==='Successful'?'Successful':group.outcome==='Error'?'Unsuccessful':group.outcome;
-  status.append(pill);
-  if (['Error','Warning','Ignore'].includes(group.error_type)) {
-    const alert=document.createElement('span');
-    alert.className=`pill ${{Error:'error',Warning:'warning',Ignore:'investigating'}[group.error_type]}`;
-    alert.textContent=group.error_type;
-    status.append(alert);
+const payerLabels={main_payer:'Main Payer',py_code:'Py Code',destin_country:'Destin Country',currency:'Currency',delivery:'Delivery',name:'Name',order_distribution:'Order Distribution',interface_name:'Interface Name',interface_type:'Interface Type',partner_name:'Partner Name',partner_distribution:'Partner Distribution',phone:'Phone Number',email:'Email'};
+function payerTitle(payer) {return [payer.main_payer,payer.py_code].filter(Boolean).join(' · ')||payer.name||'Payer';}
+function payerDetails(payer) {
+  const list=document.createElement('dl');list.className='error-info-details payer-details';
+  for(const [field,label] of Object.entries(payerLabels)) {
+    const term=document.createElement('dt'),value=document.createElement('dd');term.textContent=label;value.textContent=payer[field]||'—';list.append(term,value);
   }
+  return list;
+}
+function appendHighlighted(node,text,query) {
+  const lower=text.toLowerCase(),needle=query.toLowerCase();let at=0;
+  for(let index=lower.indexOf(needle);needle&&index>=0;index=lower.indexOf(needle,at)) {
+    node.append(text.slice(at,index));
+    const mark=document.createElement('mark');mark.textContent=text.slice(index,index+needle.length);node.append(mark);
+    at=index+needle.length;
+  }
+  node.append(text.slice(at));
+}
+function shortTime(value) {
+  if(!value)return '';
+  const date=new Date(value);
+  return Number.isNaN(date.getTime())?value:date.toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+// Leading timestamps in the formats the payer and service logs use: group 1 is the time of day.
+const logStamp=/^"?(?:\d{1,2}\/\d{1,2}\/\d{4}|\d{4}[-.]\d{2}[-.]\d{2})[ T]+((\d{1,2}:\d{2}:\d{2})(?:[,.]\d+)?(?:\s*[AP]M)?)\s*,?\s*/i;
+function renderPayerSummary(payers) {
+  const box=$('#search-payers');box.replaceChildren();
+  for(const payer of payers.slice(0,6)) {
+    const card=document.createElement('article');card.className='search-payer-card';
+    const header=document.createElement('header');
+    const title=document.createElement('h3');title.textContent=payerTitle(payer);
+    const count=document.createElement('span');count.className='pill neutral';count.textContent=`${payer.matches} match${payer.matches===1?'':'es'}`;
+    header.append(title,count);
+    const why=document.createElement('p');why.textContent=`Linked because: ${payer.reasons.join('; ')}`;
+    card.append(header,payerDetails(payer),why);box.append(card);
+  }
+  if(payers.length>6){const more=document.createElement('p');more.className='search-payer-more';more.textContent=`${payers.length-6} more payers are linked to these matches. Open a result for its payer.`;box.append(more);}
+}
+function renderSearchResult(item) {
+  const card=document.createElement('article');card.className='search-run';
+  const app=document.createElement('div');app.className='search-app';
+  const name=document.createElement('strong');
+  name.textContent=item.payers.length?payerTitle(item.payers[0])+(item.payers.length>1?` +${item.payers.length-1}`:''):'Payer not identified';
+  const meta=document.createElement('small');meta.textContent=`${item.source} · ${item.label}\n${item.filename} · line ${item.start_line+item.hits[0]}`;
+  app.append(name,meta);
+  const lines=document.createElement('div');lines.className='search-log-lines';
+  item.hits.slice(0,3).forEach(index=>{
+    const row=document.createElement('div'),time=document.createElement('span'),message=document.createElement('span');
+    // The line's own timestamp moves to the Time column; the date stays in its tooltip.
+    const stamp=item.lines[index].match(logStamp);
+    time.textContent=stamp?stamp[1]:'';
+    if(stamp)time.title=stamp[0].trim();
+    appendHighlighted(message,stamp?item.lines[index].slice(stamp[0].length):item.lines[index],activeSearch.query);row.append(time,message);lines.append(row);
+  });
+  if(item.hits.length>3){const row=document.createElement('div'),gap=document.createElement('span'),more=document.createElement('span');more.textContent=`+${item.hits.length-3} more matching lines`;row.append(gap,more);lines.append(row);}
+  const status=document.createElement('div');status.className='search-run-status';
+  const kind=document.createElement('span');kind.className=`pill ${item.payers.length?'stable':'neutral'}`;kind.textContent=item.payers.length?'Payer found':'No payer';
   const info=document.createElement('button');info.type='button';info.className='info-button';info.textContent='Info';
-  info.setAttribute('aria-label',`Run log and contacts for ${group.application}, run ${group.run_number}`);
-  info.addEventListener('click',()=>openSearchRun(group));status.append(info);
-  card.append(app,lines,status); return card;
+  info.setAttribute('aria-label',`Payer and log details for ${item.filename}, line ${item.start_line+item.hits[0]}`);
+  info.addEventListener('click',()=>openSearchResult(item));
+  status.append(kind,info);
+  card.append(app,lines,status);return card;
 }
-async function searchOrders(more=false) {
-  const query=$('#order-search-query').value.trim(), application=$('#order-search-application').value;
-  if(!query) return;
+async function searchLogs() {
+  const query=$('#order-search-query').value.trim();
+  if(query.length<3) {notify('Type at least 3 characters to search.',null,true);return;}
   const request=++searchRequest;
-  if(!more) { $('#order-search-results').replaceChildren(); activeSearch={query,application,start:$('#order-search-from').value,end:$('#order-search-to').value}; }
-  const parameters=new URLSearchParams({q:activeSearch.query,application:activeSearch.application,start:activeSearch.start,end:activeSearch.end,offset:more?searchOffset:0});
-  $('#order-search-status').textContent=''; $('#order-search-more').hidden=true;
-  $('#search-progress').hidden=false; $('.search-screen').setAttribute('aria-busy','true');
+  activeSearch={query,start:$('#order-search-from').value,end:$('#order-search-to').value};
+  $('#order-search-results').replaceChildren();$('#search-payers').replaceChildren();
+  $('#order-search-status').textContent=`Searching every log for “${query}”…`;
+  $('#search-progress').hidden=false;$('.search-screen').setAttribute('aria-busy','true');
   try {
-    const result=await api(`/api/search?${parameters}`);
-    if(request!==searchRequest) return;
-    result.groups.forEach(group=>$('#order-search-results').append(renderOrderOccurrence(group)));
-    searchOffset=result.next_offset; $('#order-search-more').hidden=searchOffset===null;
-    const message=[result.total ? '' : 'No matching order groups.',...(result.warnings||[])].filter(Boolean).join(' ');
-    if(message) notify(message,null,!!result.warnings?.length);
-  } catch(error){if(request===searchRequest) {$('#order-search-status').textContent='';notify(error.message,null,true);}}
-  finally {if(request===searchRequest) {$('#search-progress').hidden=true;$('.search-screen').setAttribute('aria-busy','false');}}
+    const result=await api(`/api/search?${new URLSearchParams({q:query,start:activeSearch.start,end:activeSearch.end})}`);
+    if(request!==searchRequest)return;
+    renderPayerSummary(result.payers);
+    result.results.forEach(item=>$('#order-search-results').append(renderSearchResult(item)));
+    const range=result.start===result.end?result.start:`${result.start} to ${result.end}`;
+    const found=result.total?`${result.total} match${result.total===1?'':'es'}${result.truncated?` (first ${result.results.length} shown)`:''}`:'No matches';
+    const payers=result.payers.length?` · ${result.payers.length} payer${result.payers.length===1?'':'s'} linked`:result.total?' · no payer linked: add the payer list in Configuration › Payer list':'';
+    $('#order-search-status').textContent=`${found} for “${result.query}” in ${result.files_searched} log files, ${range}${payers}.${result.warnings.length?' '+result.warnings.join(' '):''}`;
+  } catch(error){if(request===searchRequest){$('#order-search-status').textContent='';notify(error.message,null,true);}}
+  finally {if(request===searchRequest){$('#search-progress').hidden=true;$('.search-screen').setAttribute('aria-busy','false');}}
 }
-$('#order-search-form').addEventListener('submit',event=>{event.preventDefault();searchOrders();});
-$('#order-search-more').addEventListener('click',()=>searchOrders(true));
+$('#order-search-form').addEventListener('submit',event=>{event.preventDefault();searchLogs();});
 // Keep chosen dates when the compact filter menu is dismissed.
 document.addEventListener('click',event=>{
   const filter=$('#search-date-filter');
@@ -400,16 +374,6 @@ document.addEventListener('keydown',event=>{
 for(const id of ['#order-search-from','#order-search-to']) $(id).addEventListener('change',()=>{
   $('#search-date-filter').classList.toggle('has-dates',!!($('#order-search-from').value||$('#order-search-to').value));
 });
-async function refreshSearchApplications() {
-  try {
-    const result=await api('/api/search');
-    const select=$('#order-search-application'), previous=select.value;
-    select.replaceChildren(new Option('All applications',''),...result.applications.map(name=>new Option(name,name)));
-    if(result.applications.includes(previous)) select.value=previous;
-  } catch(error){notify(error.message,null,true);}
-}
-window.addEventListener('hashchange',()=>{if(location.hash==='#search')refreshSearchApplications();});
-refreshSearchApplications();
 
 // Both monitoring views share saved status and the same manual scan action.
 // Polling reads status only; automatic log scanning remains paused on the server.
@@ -531,7 +495,12 @@ function openApplicationActions(trigger,app,busy) {
   applicationActions.replaceChildren();
   for(const action of ['Scan','Logs','Run','Restart']) {
     const item=document.createElement('button');item.type='button';item.textContent=action;
-    item.disabled=action==='Scan'?busy:['Run','Restart'].includes(action)&&!app.control_available;
+    // Run and Restart are greyed out when there is no control profile or the application cannot be reached from this PC.
+    // Local test windows (Test Interface, test mode simulators) can still be reopened with Restart while closed.
+    const reopenable=action==='Restart'&&(app.name==='Test Interface'||localTestMode);
+    const unreachable=!app.control_available||(app.process_running===false&&!reopenable);
+    item.disabled=action==='Scan'?busy:['Run','Restart'].includes(action)&&unreachable;
+    if(['Run','Restart'].includes(action)&&unreachable)item.title=app.control_available?'The application cannot be reached from this PC.':'No application controls are set up for this application.';
         item.addEventListener('click',async()=>{
       applicationActions.hidePopover();
       if(action==='Logs'){await openApplicationLog(app.name);return;}
@@ -571,8 +540,8 @@ async function refreshMonitoring() {
     for(const app of sortMonitoringApplications(result.applications)) {
       const row=document.createElement('div');
       const tone={green:'stable',yellow:'warning',red:'error'}[app.color]||'neutral';
+      // Colour and status come only from the logs; reaching the application only affects Run and Restart in Actions.
       row.className=`application-strip ${tone}-strip`;
-      row.classList.toggle('application-stopped',app.process_running===false);
       row.classList.toggle('application-scanning',!!app.scanning);
       row.setAttribute('aria-busy',String(!!app.scanning));
       const name=document.createElement('span'); name.textContent=app.name;
@@ -588,9 +557,7 @@ async function refreshMonitoring() {
       const label=document.createElement('span');
       label.textContent=({green:'No errors',yellow:'Warning',red:'Error'}[app.color]||'Waiting');
       if(!app.color && !app.pending) label.textContent=app.message?.startsWith('Setup needed')?'Setup needed':app.message?.startsWith('Waiting')?'Waiting':'Unavailable';
-      const stopped=app.process_running===false;
-      if(stopped)label.textContent='Stopped';
-      const dot=document.createElement('span'); dot.className=`status-dot ${stopped?'stopped':tone}-dot`; dot.setAttribute('aria-hidden','true');
+      const dot=document.createElement('span'); dot.className=`status-dot ${tone}-dot`; dot.setAttribute('aria-hidden','true');
       const processing=app.process_running!==false&&(app.live_timer_state?app.live_timer_state==='running':!!app.pending);
       dot.dataset.activityApp=app.name;dot.dataset.processing=String(processing);
       const spinning=processing||!!timing.dataset.activity;
@@ -654,11 +621,12 @@ async function requestMonitoringScan() {
   catch(error) {monitoringManual=false;monitoringBusy=false;updateMonitoringCountdown();$('#monitoring-countdown').textContent='Scan failed';$('#sidebar-monitoring-scan').textContent='Scan failed · Retry';}
 }
 $('#monitoring-scan-now').addEventListener('click',requestMonitoringScan);
+// One Scan now on the Logs page scans payer apps too (services.js scans the log sources).
+$('#sources-scan-now').addEventListener('click',requestMonitoringScan);
 $('#sidebar-monitoring-scan').addEventListener('click',requestMonitoringScan);
-setInterval(()=>{if(location.hash==='#monitoring')updateMonitoringCountdown();},1000);
 window.addEventListener('hashchange',refreshMonitoring);
-setInterval(()=>{if(!document.hidden&&location.hash!=='#monitoring')refreshMonitoring();},5000);
-setInterval(()=>{if(!document.hidden&&location.hash==='#monitoring')refreshMonitoring();},1000);
+setInterval(()=>{if(!document.hidden&&location.hash!=='#sources')refreshMonitoring();},5000);
+setInterval(()=>{if(!document.hidden&&location.hash==='#sources')refreshMonitoring();},1000);
 // Poll faster around a scheduled scan so short per-application activity is visible.
 setInterval(()=>{
   const imminent=monitoringNextScan && monitoringNextScan-Date.now()<2500;
@@ -810,32 +778,6 @@ $('#settings-manual-scan').addEventListener('click',requestMonitoringScan);
 
 // Home's error table reads only the saved incident cache. Manual Scan refreshes it.
 let homeErrorsLoading=false, homeErrorsFailure='';
-let homeStatsLoading=false, homeStatsFailure='';
-function renderRunStats(stats) {
-  $('#runs-today-count').textContent=stats.scanned_at?stats.today.toLocaleString():'—';
-  const chart=$('#daily-runs-chart');chart.replaceChildren();
-  const maximum=Math.max(1,...stats.days.map(day=>day.count));
-  chart.setAttribute('aria-label',stats.days.map(day=>`${day.date}: ${day.count} completed runs`).join('; '));
-  stats.days.forEach((day,index)=>{
-    const column=document.createElement('div');column.className='daily-runs-column';
-    const track=document.createElement('div');track.className='daily-runs-track';
-    const bar=document.createElement('span');bar.style.height=`${day.count/maximum*100}%`;
-    if(index===stats.days.length-1)bar.className='today';
-    const label=document.createElement('small');label.textContent=day.label;
-    track.append(bar);column.append(track,label);chart.append(column);
-  });
-}
-async function refreshHomeStats() {
-  if(homeStatsLoading) return;
-  homeStatsLoading=true;
-  try {
-    const stats=await api('/api/home-stats',undefined,{signal:AbortSignal.timeout(10000)});
-    renderRunStats(stats);homeStatsFailure='';
-  } catch(error) {
-    if(homeStatsFailure!==error.message)notify(error.message,null,true);
-    homeStatsFailure=error.message;
-  } finally {homeStatsLoading=false;}
-}
 function sizeErrorInfo() {
   const top=$('.topbar').getBoundingClientRect().top;
   // Search opens the same dialog while the home error table is hidden.
@@ -851,11 +793,11 @@ async function openHomeError(id) {
   try {
     const {incident}=await api(`/api/home-errors?id=${encodeURIComponent(id)}`);
     $('#home-error-title').textContent=`${incident.application} · ${incident.severity}`;
-    $('#home-error-summary').textContent=[incident.message,incident.filename,incident.run_number?`Run ${incident.run_number}`:'Outside a run',incident.occurrence_count>1?`${incident.occurrence_count} occurrences (${incident.first_time.replace('T',' ')} – ${incident.time.replace('T',' ')})`:'',incident.status,incident.resolved_by_run?`Resolved by clean run ${incident.resolved_by_run}`:''].filter(Boolean).join(' · ');
+    $('#home-error-summary').textContent=[incident.message,incident.filename,`Line ${incident.line_number}`,incident.occurrence_count>1?`${incident.occurrence_count} occurrences (${incident.first_time.replace('T',' ')} – ${incident.time.replace('T',' ')})`:'',incident.status].filter(Boolean).join(' · ');
     $('#home-error-context').textContent=incident.context.join('\n');
     const info=$('#home-error-info');info.replaceChildren();
     const details=document.createElement('dl');details.className='error-info-details';
-    for(const [label,value] of Object.entries({Error:incident.message,When:incident.time?.replace('T',' '),Run:incident.run_number||'Outside a run'})) {
+    for(const [label,value] of Object.entries({Error:incident.message,When:incident.time?.replace('T',' '),Log:`${incident.filename}, line ${incident.line_number}`})) {
       const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=label;detail.textContent=value||'—';details.append(term,detail);
     }
     const heading=document.createElement('h3');heading.textContent='Overview';info.append(heading,details);
@@ -885,13 +827,21 @@ async function openHomeError(id) {
     statusLabel.append(statusSelect);info.append(statusLabel);
     const previewHeading=document.createElement('h3');previewHeading.textContent='Log preview';
     const preview=document.createElement('pre');preview.className='error-info-preview';
+    // The lines around the error are shown; the lines that raised it are highlighted and scrolled into view.
     const lines=incident.context||[];
-    const match=lines.findIndex(line=>line.includes(incident.message)||/exception|error|warning/i.test(line));
-    preview.textContent=lines.slice(Math.max(0,match-2),Math.max(0,match-2)+8).join('\n');
+    const matchText=(incident.match||'').toLowerCase();
+    const raised=line=>line===incident.line||(matchText&&line.toLowerCase().includes(matchText));
+    let first=null;
+    lines.forEach((line,index)=>{
+      if(index)preview.append('\n');
+      if(raised(line)){const mark=document.createElement('mark');mark.textContent=line;preview.append(mark);first??=mark;}
+      else preview.append(line);
+    });
     info.append(previewHeading,preview);
     selectErrorTab('info');
     loadDetailContacts(incident.application);
     sizeErrorInfo();$('#home-error-details').showModal();
+    if(first)preview.scrollTop+=first.getBoundingClientRect().top-preview.getBoundingClientRect().top-preview.clientHeight/3;
   } catch(error) {notify(error.message,null,true);}
 }
 function loadDetailContacts(application) {
@@ -912,23 +862,43 @@ function loadDetailContacts(application) {
     }
   }).catch(()=>{contactPanel.textContent='Contact information could not be loaded. Close and reopen this window to retry.';});
 }
-// Search results reuse the error dialog: Info is the occurrence, Log is the whole run.
-function openSearchRun(group) {
-  const outcome=group.outcome==='Error'?'Unsuccessful':group.outcome;
-  $('#home-error-title').textContent=`${group.application} · Run ${group.run_number}`;
-  $('#home-error-summary').textContent=[group.source_file,`Run ${group.run_number}`,group.run_time,`${group.run_lines.length} lines`,outcome].filter(Boolean).join(' · ');
-  $('#home-error-context').textContent=group.run_lines.join('\n');
+// Search results reuse the error dialog: Info is the payer, Log is the lines around the match.
+function openSearchResult(item) {
+  const first=item.start_line+item.hits[0];
+  $('#home-error-title').textContent=`${item.payers.length?payerTitle(item.payers[0]):item.source} · ${item.filename}`;
+  $('#home-error-summary').textContent=[item.file,`lines ${item.start_line}–${item.start_line+item.lines.length-1}`,item.time?shortTime(item.time):''].filter(Boolean).join(' · ');
+  const log=$('#home-error-context');log.replaceChildren();
+  item.lines.forEach((line,index)=>{
+    if(index)log.append('\n');
+    if(item.hits.includes(index)){const mark=document.createElement('mark');mark.textContent=line;log.append(mark);}
+    else log.append(line);
+  });
   const info=$('#home-error-info');info.replaceChildren();
-  const details=document.createElement('dl');details.className='error-info-details';
-  for(const [label,value] of Object.entries({Order:activeSearch?.query,Run:group.run_number,Group:group.group_number,Started:group.run_time,File:group.source_file,Status:outcome,Alert:group.error_type==='None'?'':group.error_type})) {
-    const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=label;detail.textContent=value||'—';details.append(term,detail);
+  const overview=document.createElement('dl');overview.className='error-info-details';
+  for(const [label,value] of Object.entries({Search:activeSearch?.query,Log:`${item.source} (${item.label})`,File:item.file,Line:first,When:shortTime(item.time)||`File modified ${shortTime(item.modified)}`})) {
+    const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=label;detail.textContent=value||'—';overview.append(term,detail);
   }
-  const heading=document.createElement('h3');heading.textContent='Overview';
-  const previewHeading=document.createElement('h3');previewHeading.textContent='Order lines';
-  const preview=document.createElement('pre');preview.className='error-info-preview';preview.textContent=group.lines.join('\n');
-  info.append(heading,details,previewHeading,preview);
-  selectErrorTab('info');loadDetailContacts(group.application);
+  const heading=document.createElement('h3');heading.textContent='Overview';info.append(heading,overview);
+  if(!item.payers.length) {
+    const none=document.createElement('p');none.className='payer-missing';
+    none.textContent='No payer is linked to this log yet. Add the payer list in Configuration › Payer list; a log is linked by Interface Name, or by a Py Code or Main Payer that appears in its lines.';
+    info.append(none);
+  }
+  for(const payer of item.payers.slice(0,10)) {
+    const title=document.createElement('h3');title.textContent=`Payer · ${payerTitle(payer)}`;
+    const why=document.createElement('p');why.className='payer-reason';why.textContent=`Linked because: ${payer.reason}`;
+    info.append(title,why,payerDetails(payer));
+  }
+  if(item.payers.length>10){const more=document.createElement('p');more.className='payer-reason';more.textContent=`${item.payers.length-10} more payers use this interface.`;info.append(more);}
+  const previewHeading=document.createElement('h3');previewHeading.textContent='Matching lines';
+  const preview=document.createElement('pre');preview.className='error-info-preview';
+  item.hits.forEach((index,position)=>{if(position)preview.append('\n');appendHighlighted(preview,item.lines[index],activeSearch?.query||'');});
+  info.append(previewHeading,preview);
+  selectErrorTab('info');
+  loadDetailContacts(item.kind==='payer'?item.source:(item.payers[0]?.interface_name||item.source));
   sizeErrorInfo();$('#home-error-details').showModal();
+  const firstMark=log.querySelector('mark');
+  if(firstMark)requestAnimationFrame(()=>{log.scrollTop=firstMark.offsetTop-log.clientHeight/3;});
 }
 $('#home-error-details header button').addEventListener('click',()=>$('#home-error-details').close());
 $('#home-error-details').addEventListener('click',event=>{
@@ -1041,7 +1011,7 @@ async function refreshHomeErrors() {
       const badge=(text,tone)=>{const node=document.createElement('span');node.className=`pill ${tone}`;node.textContent=text;return node;};
       cell().append(badge(item.severity,item.severity==='Error'?'error':'warning'));
       const message=cell(item.message);message.className='home-error-message';
-      cell().append(badge(item.status,item.status==='Resolved'?'stable':'error'));
+      cell().append(badge(item.status,{Active:'error',Resolved:'stable',Investigating:'investigating'}[item.status]||'neutral'));
       const button=document.createElement('button');button.type='button';button.className='info-button';button.textContent='Info';button.setAttribute('aria-label',`Details for ${item.application}: ${item.message}`);button.addEventListener('click',()=>openHomeError(item.id));cell().append(button);
       bindIncidentRow(row,item.id);
       body.append(row);
@@ -1053,7 +1023,7 @@ async function refreshHomeErrors() {
   finally {homeErrorsLoading=false;}
 }
 async function refreshHome() {
-  await Promise.allSettled([refreshHomeErrors(),refreshHomeStats()]);
+  await refreshHomeErrors();
 }
 const homeVisible=()=>$('.sonda-shell').dataset.page==='home';
 window.addEventListener('hashchange',()=>{if(homeVisible())refreshHome();});
@@ -1222,3 +1192,47 @@ errorResize.addEventListener('pointermove',event=>{if(errorResizeStart)resizeErr
 for(const event of ['pointerup','pointercancel','lostpointercapture'])errorResize.addEventListener(event,()=>{errorResizeStart=null;});
 errorResize.addEventListener('keydown',event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();resizeErrorWidth($('#home-error-details').getBoundingClientRect().width+(event.key==='ArrowRight'?40:-40));}});
 $('#home-error-details').addEventListener('close',()=>{$('#home-error-details').style.width='';errorResizeStart=null;});
+
+// Configuration › Payer list: the payer directory Search uses, pasted from Excel.
+let payerListData=null;
+async function loadPayerList() {
+  try {payerListData=await api('/api/payers');renderPayerList();}
+  catch(error){notify(error.message,null,true);}
+}
+function renderPayerList() {
+  const payers=payerListData?.payers||[],fields=payerListData?.fields||payerLabels;
+  $('#payer-list-count').textContent=`${payers.length} payer${payers.length===1?'':'s'}`;
+  $('#payer-list-clear').disabled=!payers.length;
+  if(payerListData?.updated_at&&!$('#payer-list-state').textContent)$('#payer-list-state').textContent=`Updated ${new Date(payerListData.updated_at).toLocaleString()}`;
+  const filter=$('#payer-list-filter').value.trim().toLowerCase();
+  const columns=Object.keys(fields).filter(field=>payers.some(payer=>payer[field]));
+  const shown=payers.filter(payer=>!filter||columns.some(field=>String(payer[field]||'').toLowerCase().includes(filter)));
+  const box=$('#payer-list-table');box.replaceChildren();
+  if(!payers.length){const empty=document.createElement('p');empty.className='no-profiles';empty.textContent='No payers yet. Paste the rows from Excel above.';box.append(empty);return;}
+  const table=document.createElement('table'),head=table.createTHead().insertRow(),body=table.createTBody();
+  for(const field of columns){const cell=document.createElement('th');cell.scope='col';cell.textContent=fields[field];head.append(cell);}
+  for(const payer of shown.slice(0,500)) {
+    const row=body.insertRow();
+    for(const field of columns)row.insertCell().textContent=payer[field]||'';
+  }
+  box.append(table);
+  if(shown.length>500||!shown.length){const note=document.createElement('p');note.className='no-profiles';note.textContent=shown.length?`Showing 500 of ${shown.length}. Use the filter to narrow the list.`:'No payers match this filter.';box.append(note);}
+}
+$('#payer-list-filter').addEventListener('input',renderPayerList);
+$('#payer-list-import').addEventListener('click',async event=>{
+  const button=event.currentTarget,text=$('#payer-list-paste').value;
+  if(!text.trim()){notify('Paste the payer rows from Excel first, heading row included.',null,true);return;}
+  const mode=$('#payer-list-mode').value;
+  if(mode==='replace'&&payerListData?.payers?.length&&!confirm(`Replace all ${payerListData.payers.length} payers with the pasted rows?`))return;
+  button.disabled=true;
+  try {
+    payerListData=await api('/api/payers',{action:'import',text,mode});
+    $('#payer-list-paste').value='';$('#payer-list-state').textContent=payerListData.message;renderPayerList();notify('Payer list saved.');
+  } catch(error){$('#payer-list-state').textContent=error.message;notify(error.message,null,true);}
+  finally{button.disabled=false;}
+});
+$('#payer-list-clear').addEventListener('click',async()=>{
+  if(!confirm(`Remove all ${payerListData?.payers?.length||0} payers from the list?`))return;
+  try {payerListData=await api('/api/payers',{action:'clear'});$('#payer-list-state').textContent=payerListData.message;renderPayerList();}
+  catch(error){notify(error.message,null,true);}
+});
