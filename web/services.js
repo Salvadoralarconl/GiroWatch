@@ -89,7 +89,7 @@ async function refreshServices() {
   finally {servicesLoading=false;}
 }
 // Log sources are drawn inside the Monitoring view's category boxes. The Logs box below them is the log library (log-library.js).
-const SOURCE_BOX_LABELS={operations:'Operational activity',customers:'Customer-related activity'};
+const SOURCE_BOX_LABELS={operations:'Operational activity',customers:'Customer-related activity',webservices:'Web service payers'};
 function renderServices() {
   const services=servicesData.services;
   const busy=servicesData.scanning||(serviceScanRequested.get('*')||0)>Date.now();
@@ -97,7 +97,9 @@ function renderServices() {
   const scanNow=$('#sources-scan-now');
   renderScanButton(scanNow,'Scan now',busy);scanNow.disabled=busy||!services.some(item=>item.enabled);
   $('#sources-countdown').textContent=busy?'Scanning…':servicesData.settings.automatic?'Watching':'Paused';
-  for(const category of Object.keys(SOURCE_BOX_LABELS)) {
+  // Web service payers are drawn in the Payers list by design.js, with the interface row markup.
+  window.appendWebServiceRows?.();
+  for(const category of ['operations','customers']) {
     const container=document.querySelector(`[data-sources="${category}"]`);
     const shown=services.filter(item=>item.category===category);
     container.replaceChildren();
@@ -134,6 +136,8 @@ function renderServiceRows(rows,services) {
     const row=serviceElement('div',`source-strip source-${status.tone}`);row.setAttribute('role','listitem');row.tabIndex=0;row.setAttribute('aria-haspopup','dialog');
     row.classList.toggle('application-scanning',scanning);row.setAttribute('aria-busy',String(scanning));
     const name=serviceElement('span','source-strip-name',service.name);
+    // Web service payers sit in the Payers box next to the interfaces, so each row says which kind it is.
+    if(service.category==='webservices')name.prepend(serviceElement('span','payer-kind payer-kind-webservice','Web service'));
     const label=serviceElement('span','source-strip-chip',status.label);
     const button=serviceElement('button','monitoring-run-button');button.type='button';
     const buttonText=serviceElement('span',null,'Actions');buttonText.style.whiteSpace='nowrap';button.append(buttonText);
@@ -157,8 +161,11 @@ function renderServiceRows(rows,services) {
 // ---- Details ----------------------------------------------------------------
 const serviceDetailsDialog=serviceElement('dialog','application-log-dialog service-dialog');
 serviceDetailsDialog.setAttribute('aria-labelledby','service-details-title');
-serviceDetailsDialog.innerHTML='<header><h2 id="service-details-title">Service</h2><button type="button" aria-label="Close service details">×</button></header><div class="service-dialog-body"></div>';
+// Open full log is a full-width bar fixed to the bottom, as in the Payers quick view.
+serviceDetailsDialog.innerHTML='<header><h2 id="service-details-title">Service</h2><button type="button" aria-label="Close service details">×</button></header><div class="service-dialog-body"></div><footer class="payer-details-footer"><button type="button" class="test-model payer-full-log">Open full log</button></footer>';
 document.body.append(serviceDetailsDialog);
+// With one source it opens that log; with several, the log window lets you choose the source.
+serviceDetailsDialog.querySelector('.payer-full-log').addEventListener('click',()=>{if(serviceDetailsId)openServiceLog(serviceDetailsId,{});});
 serviceDetailsDialog.querySelector('header button').addEventListener('click',()=>serviceDetailsDialog.close());
 serviceDetailsDialog.addEventListener('close',()=>{serviceDetailsId=null;});
 // 'errors' (from Actions) shows only the error findings; the row click shows the full details.
@@ -232,10 +239,10 @@ async function loadServiceDetails(id,quiet=false) {
     table.tBodies[0].append(tr);
   }
   if(!sources.length){const tr=document.createElement('tr');const cell=serviceElement('td',null,'Not scanned yet.');cell.colSpan=5;tr.append(cell);table.tBodies[0].append(tr);}
-  const findingsHeading=serviceElement('h3',null,`Findings (${findings.length})`);
+  const findingsHeading=serviceElement('h3',null,`Findings today (${findings.length})`);
   const list=serviceElement('div','service-findings');
   for(const finding of findings)list.append(renderServiceFinding(service,finding));
-  if(!findings.length)list.append(serviceElement('p','service-log-note',service.last_success_at?'No matching errors in scanned entries.':'No scan has completed yet.'));
+  if(!findings.length)list.append(serviceElement('p','service-log-note',service.last_success_at?'No errors or warnings today.':'No scan has completed yet.'));
   body.replaceChildren(facts,findingsHeading,list,sourcesHeading,table);
   body.scrollTop=scroll;
 }
@@ -243,8 +250,8 @@ function renderServiceFinding(service,finding) {
   const card=serviceElement('article',`service-finding ${finding.severity==='Error'?'finding-error':'finding-warning'}${finding.status==='Resolved'?' resolved':''}`);
   const text=serviceElement('div');
   const heading=serviceElement('p');heading.append(servicePill(finding.severity,finding.severity==='Error'?'error':'warning'),document.createTextNode(' '+finding.message));
-  text.append(heading,serviceElement('small',null,[finding.source,`${finding.count.toLocaleString()} occurrence${finding.count===1?'':'s'}`,
-    `first ${serviceTime(finding.first_seen)}`,`last ${serviceTime(finding.last_seen)}`,finding.threshold?`threshold ${finding.threshold.count} in ${finding.threshold.minutes} min`:''].filter(Boolean).join(' · ')));
+  text.append(heading,serviceElement('small',null,[finding.source,`${(finding.today||0).toLocaleString()} today`,
+    `last ${serviceTime(finding.last_seen)}`,finding.threshold?`threshold ${finding.threshold.count} in ${finding.threshold.minutes} min`:''].filter(Boolean).join(' · ')));
   if(finding.refs?.length)text.append(serviceElement('small',null,`Affected: ${finding.refs.slice(-8).join(', ')}${finding.ref_total>8?` and others (${finding.ref_total.toLocaleString()} seen)`:''}`));
   if(finding.notes)text.append(serviceElement('small',null,finding.notes));
   const actions=serviceElement('div','service-finding-actions');
@@ -279,6 +286,9 @@ serviceLogDialog.setAttribute('aria-labelledby','service-log-title');
 serviceLogDialog.innerHTML='<header><h2 id="service-log-title">Logs</h2><button type="button" aria-label="Close logs">×</button></header><div class="service-log-toolbar"></div><p class="service-log-note" role="status"></p><pre class="service-log-lines" tabindex="0"></pre>';
 document.body.append(serviceLogDialog);
 serviceLogDialog.querySelector('header button').addEventListener('click',()=>serviceLogDialog.close());
+let serviceLogShown=null;
+attachLogTools(serviceLogDialog,{lead:serviceLogDialog.querySelector('.service-log-toolbar'),
+  refresh:()=>serviceLogShown?loadServiceLog(serviceLogShown.id,serviceLogShown.target):Promise.resolve()});
 async function openServiceLog(id,target) {
   const service=servicesData?.services.find(item=>item.id===id);
   serviceLogDialog.querySelector('h2').textContent=`${service?.name||'Service'} · Logs`;
@@ -301,12 +311,13 @@ async function openServiceLog(id,target) {
   await loadServiceLog(id,target);
 }
 async function loadServiceLog(id,target) {
+  serviceLogShown={id,target};
   const note=serviceLogDialog.querySelector('.service-log-note'),pre=serviceLogDialog.querySelector('pre');
   note.textContent='Loading…';pre.replaceChildren();
   try {
     const result=await api(`/api/service-log?${new URLSearchParams({id,finding:target.finding||'',source:target.source||''})}`);
     if(!result.available){note.textContent=result.note;return;}
-    const parts=[result.file,'Read-only',target.finding?'Context around the finding':'End of the current file'];
+    const parts=[result.file,'Read-only',target.finding?'Context around the finding':result.truncated_before?'Newest 8 MB of a large file':'Full log'];
     if(result.truncated_before)parts.push('earlier lines not shown');
     if(result.truncated_after)parts.push('later lines not shown');
     if(result.note)parts.push(result.note);
@@ -327,7 +338,7 @@ serviceConfigDialog.setAttribute('aria-labelledby','service-config-title');
 serviceConfigDialog.innerHTML=`<div class="new-profile-header"><div><h2 id="service-config-title">Configure service</h2><p>Log monitoring only. GiroWatch never starts, stops or restarts services.</p></div><button type="button" class="close-profile-dialog" aria-label="Close configure service">×</button></div>
 <div class="new-profile-body">
   <div class="service-config-grid"><label>Service name<input data-field="name" maxlength="120" autocomplete="off"></label><label>Log folder<input data-field="root" maxlength="400" placeholder="S:\\GIROSOL\\ERRORLOG\\AgentService" autocomplete="off"></label></div>
-  <div class="service-config-grid"><label>Monitoring box<select data-field="category" aria-label="Monitoring box"><option value="operations">Operations</option><option value="customers">Agents</option></select><small>Choose by the log's purpose and owner, not its file name.</small></label><label>Systems label<select data-field="group" aria-label="Systems label"><option value="Service">Service</option><option value="Office">Office</option></select><small>Only used in the Systems box.</small></label></div>
+  <div class="service-config-grid"><label>Monitoring box<select data-field="category" aria-label="Monitoring box"><option value="operations">Operations</option><option value="customers">Agents</option><option value="webservices">Payers (web service)</option></select><small>Choose by the log's purpose and owner, not its file name.</small></label><label>Systems label<select data-field="group" aria-label="Systems label"><option value="Service">Service</option><option value="Office">Office</option></select><small>Only used in the Systems box.</small></label></div>
   <div><label>Files<small>Folder: leave blank for the log folder, or * to treat each subfolder as its own source. Use {date} in dated names and {folder} for the subfolder name.</small></label><div class="service-file-rules"></div><button type="button" class="add-example" data-add-file>+ Add file rule</button></div>
   <div class="service-config-grid"><label>Include filters<input data-field="include" placeholder="*.log, *.txt"></label><label>Exclude filters<input data-field="exclude" placeholder="*.gz, *bkp*"></label></div>
   <label class="service-check"><input type="checkbox" data-field="recursive"> Search subfolders for the newest matching file</label>
@@ -391,7 +402,7 @@ async function openServiceConfig(id,draftRule,defaults={}) {
   configField('name').value=profile.name;configField('root').value=profile.root;
   configField('include').value=profile.include.join(', ');configField('exclude').value=profile.exclude.join(', ');
   configField('recursive').checked=profile.recursive;configField('level_rules').checked=profile.level_rules;
-  configField('category').value=['operations','customers'].includes(profile.category)?profile.category:'operations';configField('group').value=profile.group||'Service';
+  configField('category').value=['operations','customers','webservices'].includes(profile.category)?profile.category:'operations';configField('group').value=profile.group||'Service';
   configField('group').disabled=configField('category').value!=='systems';
   configField('quiet_minutes').value=profile.quiet_minutes;configField('webmonitor').value=profile.webmonitor;configField('enabled').checked=profile.enabled;
   const format=configField('format');format.replaceChildren(...Object.entries(servicePresets).map(([value,label])=>new Option(label,value)));format.value=profile.format;
@@ -409,7 +420,7 @@ serviceConfigDialog.querySelector('[data-save]').addEventListener('click',async 
     include:splitPatterns(configField('include').value),exclude:splitPatterns(configField('exclude').value),recursive:configField('recursive').checked,
     format:configField('format').value,level_rules:configField('level_rules').checked,rules:readServiceRules(),
     quiet_minutes:Number(configField('quiet_minutes').value||0),webmonitor:configField('webmonitor').value,enabled:configField('enabled').checked,
-    category:configField('category').value,group:configField('group').value,alert_minutes:serviceConfigProfile?.alert_minutes||0};
+    category:configField('category').value,group:configField('group').value,alert_minutes:serviceConfigProfile?.alert_minutes||0,run_start:serviceConfigProfile?.run_start||''};
   button.disabled=true;status.textContent='Saving…';
   try {await api('/api/service-profile',{action:'save',profile});serviceConfigDialog.close();notify(`${profile.name} saved.`);await refreshServices();}
   catch(error){status.textContent=error.message;}
@@ -483,9 +494,9 @@ $('#services-discover')?.addEventListener('click',()=>{
 $('#sources-scan-now').addEventListener('click',()=>scanService(null));
 
 // ---- Configuration page: Operations and Agents areas (Logs is drawn by log-library.js) -------
-const SOURCE_AREA_NAMES={operations:'Operations',customers:'Agents'};
-const SOURCE_AREA_EMPTY={operations:'No Operations sources yet. Use + to add one. Payers are configured under Payer apps.',
-  customers:'No Agents sources yet. Use + to add one.'};
+const SOURCE_AREA_NAMES={operations:'Operations',customers:'Agents',webservices:'Web service payer'};
+const SOURCE_AREA_EMPTY={operations:'No Operations sources yet. Use + to add one. Payers are configured under Payers.',
+  customers:'No Agents sources yet. Use + to add one.',webservices:'No web service payers yet. Use + to add one.'};
 let sourceConfigArea='',sourceConfigSelected='',sourceConfigTab='errors';
 for(const tab of document.querySelectorAll('[data-source-tab]'))tab.addEventListener('click',()=>{
   sourceConfigTab=tab.dataset.sourceTab;

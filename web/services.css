@@ -27,7 +27,7 @@
 .sources-screen { flex:1; min-height:0; overflow:auto; padding-top:calc(20 * var(--redesign-unit)); }
 .sources-screen { display:flex; flex-direction:column; }
 /* The boxes fill the page height: Systems takes the remaining room and scrolls its table inside. */
-.monitor-boxes { flex:1; min-height:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto auto minmax(calc(240 * var(--redesign-unit)),1fr); gap:var(--space-4); align-items:stretch; }
+.monitor-boxes { flex:1; min-height:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:minmax(calc(260 * var(--redesign-unit)),1fr) auto; gap:var(--space-4); align-items:stretch; }
 .monitor-box-wide { min-height:0; }
 .monitor-box-wide [data-sources] { flex:1; min-height:0; display:flex; flex-direction:column; }
 .monitor-box-wide .services-table { flex:1; min-height:0; max-height:none; }
@@ -147,8 +147,6 @@
 .service-log-lines mark { display:inline-block; min-width:100%; background:color-mix(in srgb,var(--monitor-amber) 28%,transparent); color:inherit; }
 .service-log-note { color:var(--muted); font-size:calc(11px * var(--ui-scale)); }
 .service-log-toolbar { display:flex; gap:var(--space-2); align-items:center; }
-.library-log-toolbar { justify-content:space-between; }
-.library-log-toolbar .test-model { min-height:0; padding:calc(5 * var(--redesign-unit)) calc(12 * var(--redesign-unit)); font-size:calc(11 * var(--redesign-unit)); }
 .service-log-toolbar select { min-width:200px; min-height:32px; padding:0 10px; border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); color:var(--text); font:inherit; }
 
 .service-config-dialog { width:min(calc(820 * var(--redesign-unit)),94vw); }
@@ -174,5 +172,21 @@
 
 /* Payer apps box on the Logs page: the former Monitoring rows. */
 .monitor-box-payers { min-height:0; }
-.monitor-box-payers #monitoring-applications { max-height:calc(330 * var(--redesign-unit)); overflow:auto; }
+/* Payers takes the space the Logs box used; its rows scroll inside it. */
+.monitor-box-payers .payer-rows { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:calc(4 * var(--redesign-unit)); }
+.monitor-box-payers .payer-rows > [data-sources]:empty { display:none; }
+/* Interface / Web service tag in front of each payer name. */
+.payer-kind { display:inline-block; margin-right:calc(8 * var(--redesign-unit)); padding:calc(1 * var(--redesign-unit)) calc(6 * var(--redesign-unit)); border-radius:999px; border:1px solid var(--border); background:var(--surface); color:var(--secondary); font-size:calc(9.5 * var(--redesign-unit)); font-weight:600; letter-spacing:.02em; text-transform:uppercase; vertical-align:1px; }
+.payer-kind-webservice { border-color:#b9c8f5; color:#3d55c4; }
+:root[data-theme="dark"] .payer-kind-webservice { border-color:#3d4f8f; color:#a9b8f2; }
 .monitor-box-payers #monitoring-update { align-self:center; }
+/* Inside Payers only the outer list scrolls: interfaces, then every web service, in one scroll. */
+.monitor-box-payers .payer-rows > #monitoring-applications,
+.monitor-box-payers .payer-rows > [data-sources],
+.monitor-box-payers .payer-rows .source-strips { flex:none; min-height:auto; max-height:none; overflow:visible; }
+.monitor-box-payers .payer-rows .source-lines { padding-top:0; gap:calc(4 * var(--redesign-unit)); }
+/* The scanning sweep stays inside its row: lists never scroll sideways. */
+.source-strips,.monitor-box-payers .payer-rows { overflow-x:hidden; }
+/* Payers still scrolls (wheel, touch, keyboard) but shows no scroll bar. */
+.monitor-box-payers .payer-rows { scrollbar-width:none; }
+.monitor-box-payers .payer-rows::-webkit-scrollbar { display:none; }

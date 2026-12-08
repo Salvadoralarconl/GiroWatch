@@ -42,6 +42,45 @@ class HomeErrorTests(unittest.TestCase):
             store.home_errors.update('Test',path,yesterday,rules)
             self.assertEqual(len(store.home_errors.results()['incidents']),1)
 
+    def test_only_the_latest_run_is_scanned(self):
+        import tempfile
+        from pathlib import Path
+        from datetime import datetime
+        from web_service import WatchStore
+        with tempfile.TemporaryDirectory() as temp:
+            store=WatchStore(Path(temp))
+            rules=[{'match':'FAIL','severity':'Critical','message':'Request failed'}]
+            store.configure({'action':'save','application':'Test','section':'errors','profile':{'rules':rules}})
+            today=datetime.now().strftime('%Y%m%d')+'.log'
+            path=Path(temp)/today
+            old_run='BEGIN PROCESS\nFAIL old\n> INITIALIZING TIME ...\n'
+            path.write_text(old_run+'BEGIN PROCESS\nok\n> INITIALIZING TIME ...\n',encoding='utf-8')
+            store.home_errors.update('Test',path,today,rules)
+            self.assertEqual(store.home_errors.results()['incidents'],[])
+            self.assertEqual(store.home_errors.data['Test']['lines'],['BEGIN PROCESS','ok','> INITIALIZING TIME ...'])
+            # A run still being written is checked, without its unfinished last line.
+            with path.open('a',encoding='utf-8') as file:file.write('BEGIN PROCESS\nFAIL new\nFA')
+            store.home_errors.update('Test',path,today,rules)
+            incidents=store.home_errors.results()['incidents']
+            self.assertEqual([(i['line'],i['line_number']) for i in incidents],[('FAIL new',2)])
+            store.home_errors.set_status({'id':incidents[0]['id'],'status':'Resolved'})
+            # The next run's error at the same line is a new, Active incident.
+            with path.open('a',encoding='utf-8') as file:file.write('IL\n> INITIALIZING TIME ...\nBEGIN PROCESS\nFAIL again\n')
+            store.home_errors.update('Test',path,today,rules)
+            self.assertEqual([(i['line'],i['status']) for i in store.home_errors.results()['incidents']],[('FAIL again','Active')])
+
+    def test_run_start_is_found_across_read_blocks(self):
+        import io
+        from unittest.mock import patch
+        from home_errors import latest_run_offset
+        data=b'x\nBEGIN PROCESS\n'+b'y'*40+b'\nzz BEGIN PROCESS end\n'+b'w'*30+b'\n'
+        expected=data.index(b'zz BEGIN')
+        for block in (5,7,16,1000):
+            with patch('home_errors.BLOCK',block):
+                self.assertEqual(latest_run_offset(io.BytesIO(data),len(data)),expected)
+                self.assertEqual(latest_run_offset(io.BytesIO(b'no marker\nhere\n'),15),0)
+                self.assertEqual(latest_run_offset(io.BytesIO(b'BEGIN PROCESS\nrest\n'),19),0)
+
     def test_same_error_within_sixty_seconds_merges_without_hiding_other_errors(self):
         from home_errors import merge_incidents
         def row(identifier,stamp,app='Cam',match='LOCK',status='Resolved'):

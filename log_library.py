@@ -53,8 +53,9 @@ def read_tail(path, max_bytes, max_lines):
 
 
 class LogLibrary:
-    TAIL_BYTES = 512 * 1024
-    MAX_LINES = 2000
+    # Logs are shown whole; only very large files are cut to their newest part.
+    TAIL_BYTES = 8 * 1024 * 1024
+    MAX_LINES = 500_000
     IO_TIMEOUT = 10
 
     def __init__(self, root, *, allowed_roots=None, workers=None):

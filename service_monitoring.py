@@ -158,6 +158,8 @@ class ServiceMonitor:
     MAX_FINDINGS = 500
     FREQUENT_PER_DAY = 200
     CONTEXT_BYTES = 48 * 1024
+    # Logs opened from Actions are shown whole; only very large files are cut to their newest part.
+    FULL_LOG_BYTES = 8 * 1024 * 1024
 
     def __init__(self, root, *, allowed_roots=None, clock=time.time, workers=None, settings=None):
         self.root = Path(root)
@@ -686,7 +688,12 @@ class ServiceMonitor:
 
     def _emit(self, profile, source, state, relative, cursor, events):
         now = self.clock()
+        run_start = (profile.get('run_start') or '').casefold()
+        service_state = self._ws['services'][profile['id']]
         for event in events:
+            if run_start and run_start in event['lines'][0].casefold():
+                # A new run: earlier runs no longer decide the colour.
+                service_state['run'] = {'started': event['time'] or iso(now), 'findings': []}
             if cursor.get('assess_from') and event['time'] and event['time'] < cursor['assess_from']:
                 continue
             for result in self.assess(event, profile):
@@ -736,6 +743,9 @@ class ServiceMonitor:
                     continue
                 window = self._ws['services'][profile['id']].setdefault('window', {'errors': 0, 'warnings': 0})
                 window['errors' if finding['severity'] == 'Error' else 'warnings'] += 1
+                run = service_state.get('run')
+                if run_start and run is not None and key not in run['findings']:
+                    run['findings'].append(key)
                 if not finding['open']:
                     finding['open'] = True
                     finding['history'].append({'at': iso(now), 'status': 'Active', 'note': 'Detected'})
@@ -825,10 +835,16 @@ class ServiceMonitor:
             'suggestion': (f'Seen {finding["days"].get(today, 0):,} times today. If this is expected, consider an Ignore '
                            'or Warning rule for it.') if frequent else None}
 
+    def _today(self):
+        return datetime.fromtimestamp(self.clock()).date().isoformat()
+
     def _summary(self, profile):
         service = self.state['services'].get(profile['id'], {})
+        today = self._today()
+        # Counts cover today only, matching the findings shown in the quick view.
         open_findings = [item for item in self.state['findings'].values()
-                         if item['service_id'] == profile['id'] and item['open'] and item['status'] != 'Resolved']
+                         if item['service_id'] == profile['id'] and item['open'] and item['status'] != 'Resolved'
+                         and item['days'].get(today)]
         errors = sum(item['severity'] == 'Error' for item in open_findings)
         warnings = len(open_findings) - errors
         last_write = max((state.get('last_write') or '' for state in service.get('sources', {}).values()), default='') or None
@@ -857,8 +873,19 @@ class ServiceMonitor:
                 'sources': len(service.get('sources', {})),
                 'scanning': self.current == profile['id'], 'queued': self.queue_all or profile['id'] in self.queue}
 
+    def _run_counts(self, profile, service):
+        """Unresolved errors and warnings in the newest run, for profiles with a run start line."""
+        run = service.get('run') or {'started': None, 'findings': []}
+        found = [self.state['findings'][key] for key in run['findings'] if key in self.state['findings']]
+        found = [item for item in found if item['status'] != 'Resolved']
+        errors = sum(item['severity'] == 'Error' for item in found)
+        return {'started': run['started'], 'errors': errors, 'warnings': len(found) - errors}
+
     def _alert(self, profile, service):
-        """Errors that decide the strip colour: the latest scan, or a per-source look-back window."""
+        """Errors that decide the strip colour: the newest run, the latest scan, or a per-source look-back window."""
+        if profile.get('run_start'):
+            run = self._run_counts(profile, service)
+            return {'errors': run['errors'], 'warnings': run['warnings'], 'window': 'newest run', 'run_started': run['started']}
         minutes = profile.get('alert_minutes', 0)
         if not minutes:
             return {'errors': (service.get('window') or {}).get('errors', 0), 'window': 'latest scan'}
@@ -887,8 +914,10 @@ class ServiceMonitor:
         profile = self.profile(service_id)
         with self.lock:
             service = deepcopy(self.state['services'].get(service_id, {}))
+            today = self._today()
+            # The quick view lists only what was seen today; older findings stay stored and reopen on a new occurrence.
             findings = [self.public_finding(item) for item in self.state['findings'].values()
-                        if item['service_id'] == service_id and item['open']]
+                        if item['service_id'] == service_id and item['open'] and item['days'].get(today)]
         order = {'Active': 0, 'Investigating': 1, 'Resolved': 2}
         findings.sort(key=lambda item: item['last_detected'] or '', reverse=True)
         findings.sort(key=lambda item: (order[item['status']], item['severity'] != 'Error'))
@@ -944,8 +973,9 @@ class ServiceMonitor:
             decoded = decoded[:-1]
         if occurrence.get('offset') is None:
             target = None
-            chosen = decoded[-200:]
-            truncated_before, truncated_after = cut_before or len(decoded) > 200, False
+            # A trailing newline leaves one empty entry at the end.
+            chosen = decoded[:-1] if decoded and not decoded[-1][1] else decoded
+            truncated_before, truncated_after = cut_before, False
         else:
             target = max((index for index, (offset, _) in enumerate(decoded) if offset <= occurrence['offset']), default=0)
             first, last = max(0, target - lines), min(len(decoded), target + lines + 1)
@@ -976,7 +1006,7 @@ class ServiceMonitor:
                     raise FileNotFoundError(str(path))
         size = found.stat().st_size
         if occurrence.get('offset') is None:
-            start = max(0, size - 64 * 1024)
+            start = max(0, size - self.FULL_LOG_BYTES)
             length = size - start
         else:
             start = max(0, occurrence['offset'] - self.CONTEXT_BYTES)

@@ -19,7 +19,7 @@ from service_logs import PRESETS, read_range, entry_start, decode_line
 SELECTIONS = {'fixed': 'Fixed file name', 'dated': 'Newest dated file', 'newest': 'Newest matching file'}
 # Monitoring view boxes. A source is placed by its purpose and owner, not its file name;
 # Systems sources carry an Office or Service label.
-CATEGORIES = ('operations', 'agencies', 'customers', 'systems')
+CATEGORIES = ('operations', 'agencies', 'customers', 'systems', 'webservices')
 SYSTEM_GROUPS = ('Service', 'Office')
 ALERT_TODAY = -1
 DEFAULT_INCLUDE = ['*.log', '*.txt']
@@ -120,9 +120,14 @@ def validate_service_profile(payload, existing_ids=()):
         'enabled': payload.get('enabled', True),
         'category': payload.get('category', 'systems'),
         'group': payload.get('group', 'Service'),
+        # A line that starts a new run (web services log in every 10 minutes). When set, the row colour
+        # comes only from the newest run, like the interfaces' BEGIN PROCESS.
+        'run_start': _text(payload.get('run_start', ''), 'The run start text', 120, required=False),
     }
+    if profile['category'] == 'webservices' and not profile['run_start']:
+        profile['run_start'] = 'Executing Login'
     if profile['category'] not in CATEGORIES:
-        raise ValueError('Choose Operations, Agencies, Agents, or Systems.')
+        raise ValueError('Choose Operations, Agents, Web services, Agencies, or Systems.')
     if profile['category'] != 'systems':
         profile['group'] = ''
     elif profile['group'] not in SYSTEM_GROUPS:

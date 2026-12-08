@@ -1,8 +1,8 @@
 """Change-driven monitoring of each payer app's latest dated log.
 
-Each scan matches new lines against the app's error rules (see home_errors.py).
-An app is red or amber while it has unresolved Error or Warning incidents today,
-green otherwise. No source logs are modified here.
+Each scan matches the latest run (from the last BEGIN PROCESS line) against the
+app's error rules (see home_errors.py). An app is red or amber while that run has
+unresolved Error or Warning incidents, green otherwise. No source logs are modified here.
 """
 from copy import deepcopy
 from datetime import datetime, timezone, timedelta

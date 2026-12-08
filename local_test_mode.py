@@ -21,7 +21,7 @@ def allow_test_request(method, path):
     # Allowlist: new API endpoints stay blocked until explicitly reviewed.
     allowed = {
         'GET': {'/api/state', '/api/contacts', '/api/monitoring', '/api/home-errors',
-                '/api/profile', '/api/search', '/api/payers', '/api/application-log',
+                '/api/profile', '/api/search', '/api/search-log', '/api/payers', '/api/application-log',
                 '/api/services', '/api/service', '/api/service-log', '/api/log-library', '/api/log-library-view'},
         # Service and log-library routes are confined to the session's fictional logs by allowed_roots.
         'POST': {'/api/home-error-status', '/api/payers', '/api/application-action', '/api/monitoring-scan', '/api/monitoring-settings', '/api/contacts',

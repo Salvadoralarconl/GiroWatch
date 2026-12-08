@@ -95,6 +95,9 @@ def make_handler(store, accounts=None):
                 if path == '/api/search':
                     query = parse_qs(urlparse(self.path).query)
                     return self.send(200, store.search(query.get('q', [''])[0], query.get('start', [''])[0], query.get('end', [''])[0]))
+                if path == '/api/search-log':
+                    query = parse_qs(urlparse(self.path).query)
+                    return self.send(200, store.search_log(query.get('file', [''])[0]))
                 if path == '/api/payers':
                     return self.send(200, store.payers())
                 # Explicit asset list: profile files and arbitrary paths are never served.

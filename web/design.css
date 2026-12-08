@@ -395,7 +395,7 @@ h2 { margin: 0; font-size: calc(18.7 * var(--u)); font-weight: 400; line-height:
 #monitoring-update { font-size: calc(10 * var(--u)); color: var(--muted); }
 #monitoring-applications { display: flex; flex-direction: column; gap: calc(6 * var(--u)); }
 #monitoring-applications .application-strip { min-height: calc(32 * var(--u)); height: auto; flex-shrink: 0; }
-.monitoring-state { display:grid; grid-template-columns:minmax(calc(125 * var(--u)),max-content) calc(68 * var(--u)) calc(84 * var(--u)) calc(15.2 * var(--u)); align-items:center; gap:calc(16 * var(--u)); flex-shrink:0; font-size:calc(10 * var(--u)); }
+.monitoring-state { display:grid; grid-template-columns:minmax(calc(125 * var(--u)),max-content) calc(68 * var(--u)) calc(15.2 * var(--u)); align-items:center; gap:calc(16 * var(--u)); flex-shrink:0; font-size:calc(10 * var(--u)); }
 .monitoring-state > span:first-child { text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .monitoring-state > .monitoring-run-button { width:100%; box-sizing:border-box; white-space:nowrap; padding:0 calc(8 * var(--u)); }
 .monitoring-run-button { height:calc(15.33 * var(--u)); min-height:0; padding:0 calc(12 * var(--u)); display:inline-flex; align-items:center; justify-content:center; border:0; border-radius:calc(4 * var(--u)); background:var(--ink); color:var(--surface); font:inherit; line-height:1; }
@@ -526,7 +526,7 @@ select:disabled { cursor:default; }
 .daily-runs-track span { display:block; width:100%; background:#cbd6e3; border-radius:calc(2 * var(--u)) calc(2 * var(--u)) 0 0; }
 .daily-runs-track span.today { background:#719bcd; }
 .daily-runs-column small { color:var(--muted); font-size:calc(7 * var(--u)); line-height:1; }
-.application-strip.application-scanning, .application-row.application-scanning { position:relative; overflow:hidden; }
+.application-strip.application-scanning, .application-row.application-scanning, .source-strip.application-scanning { position:relative; overflow:hidden; }
 .application-scanning::after { content:''; position:absolute; bottom:0; left:0; width:28%; height:2px; background:#3987e8; border-radius:2px; animation:search-sweep 2s ease-in-out infinite alternate; pointer-events:none; }
 @media (prefers-reduced-motion:reduce) { .application-scanning::after { animation:none; width:100%; opacity:.6; } }
 #monitoring-settings { width:min(390px,90vw); border:1px solid var(--border-soft); border-radius:10px; padding:24px; background:var(--surface); color:var(--text); box-shadow:0 12px 40px #00000025; }
@@ -669,12 +669,29 @@ select:is(:hover,:active),
 /* Give the single application form the full workspace without shrinking Notes. */
 #contacts-cards { display:flex; flex-direction:column; }
 .contact-card { flex:1 0 auto; margin-bottom:0; border:0; }
-.contact-fields { grid-template-columns:1fr 1fr; align-items:start; }
-.contact-field-code { grid-column:1 / -1; }
-.contact-field-phone { grid-column:1; grid-row:3; }
-.contact-field-email { grid-column:2; grid-row:3; }
+/* Main payer and its Py codes share the left half of row 2; Partner distribution keeps the right half. */
+.contact-fields { grid-template-columns:repeat(4,minmax(0,1fr)); align-items:start; }
+.contact-field-payer { grid-column:1 / span 2; grid-row:1; }
+.contact-field-country { grid-column:3 / span 2; grid-row:1; }
+.contact-field-main { grid-column:1; grid-row:2; }
+/* Each Py code row: the code, its own partner distribution, and remove. */
+.contact-field-code { grid-column:2 / span 3; grid-row:2; }
+.py-code-row input { flex:0 0 calc(150 * var(--u)); }
+.py-code-row select { flex:1; min-width:0; }
+.contact-field-phone { grid-column:1 / span 2; grid-row:3; }
+.contact-field-email { grid-column:3 / span 2; grid-row:3; }
+.contact-field-notes { grid-column:1 / -1; grid-row:4; }
+.contact-field-main input,.py-code-row input { font-family:ui-monospace,Consolas,monospace; }
+/* The scroll area would clip the focus outline, so it gets room for it without shifting the boxes. */
+.py-code-list { display:flex; flex-direction:column; gap:calc(6 * var(--u)); max-height:calc(260 * var(--u)); overflow:auto; padding:5px; margin:-5px; }
+.py-code-row { display:flex; align-items:center; gap:calc(6 * var(--u)); }
+
+.py-code-remove { flex:none; width:calc(26 * var(--u)); height:calc(26 * var(--u)); border:0; border-radius:var(--radius-control,5px); background:transparent; color:var(--muted); font-size:calc(16 * var(--u)); line-height:1; cursor:pointer; }
+.py-code-remove:is(:hover,:focus-visible) { background:var(--surface-muted,#eef1f4); color:var(--text); }
+.py-code-row:last-child:has(input:placeholder-shown) .py-code-remove { visibility:hidden; }
+.py-code-hint { color:var(--muted); font-weight:400; font-size:calc(10 * var(--u)); }
 .contact-field-phone textarea,.contact-field-email textarea { min-height:calc(130 * var(--u)); }
-@media(max-width:750px) { .contact-field-code,.contact-field-phone,.contact-field-email { grid-column:auto; grid-row:auto; } }
+@media(max-width:750px) { .contact-fields > .contact-field { grid-column:1 / -1; grid-row:auto; } }
 /* Keep Contacts aligned with Configuration's field and panel proportions. */
 .contacts-workspace { padding:calc(16 * var(--u)); }
 .contact-card { padding:0; }

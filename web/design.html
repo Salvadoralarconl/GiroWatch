@@ -6,15 +6,15 @@
   <meta name="description" content="GiroWatch application monitoring, log search, and configuration.">
   <title>GiroWatch</title>
   <link rel="icon" type="image/png" href="/assets/logo.png?v=2">
-  <link rel="stylesheet" href="/design.css?v=4">
-  <link rel="stylesheet" href="/theme.css?v=9">
-  <link rel="stylesheet" href="/services.css?v=32">
+  <link rel="stylesheet" href="/design.css?v=11">
+  <link rel="stylesheet" href="/theme.css?v=18">
+  <link rel="stylesheet" href="/services.css?v=38">
   <link rel="stylesheet" href="/account.css?v=9">
   <link rel="stylesheet" href="/load-failure.css?v=1">
   <script src="/load-failure.js?v=1" defer></script>
   <script src="/account-animation.js" defer></script>
   <script src="/qrcode.min.js?v=1" defer></script>
-  <script src="/account.js?v=22" defer></script>
+  <script src="/account.js?v=36" defer></script>
 </head>
 <body>
   <main class="account-screen" id="account-screen" aria-label="GiroWatch sign in">
@@ -136,7 +136,7 @@
     <main class="main-panel">
       <header class="topbar">
         <div class="breadcrumb"><img id="current-icon" src="/assets/home.png" alt=""><span id="current-page">Home</span><span class="breadcrumb-divider"></span></div>
-        <div class="application-select"><select id="configuration-scope" aria-label="Configuration area"><option value="payers">Payer apps</option><option value="payerlist">Payer list</option><option value="operations">Operations</option><option value="customers">Agents</option><option value="logs">Logs</option></select></div>
+        <div class="application-select"><select id="configuration-scope" aria-label="Configuration area"><option value="payers">Payers · Interfaces</option><option value="webservices">Payers · Web services</option><option value="payerlist">Payer list</option><option value="operations">Operations</option><option value="customers">Agents</option><option value="logs">Logs</option></select></div>
         <form id="order-search-form" class="order-search-form" role="search"><input id="order-search-query" aria-label="Search all logs" placeholder="Search all logs: order number, payer code or any text, then press Enter" minlength="3" maxlength="120" required autocomplete="off"></form>
         <div id="search-progress" class="search-progress" role="progressbar" aria-label="Searching logs" hidden><span></span></div>
         <div class="search-filter-row">
@@ -173,11 +173,12 @@
       </section>
 
       <section class="sources-screen" aria-label="Logs" hidden>
-        <!-- Every log in one place: payer apps on top, Operations and Agents side by side, the Logs library below. -->
+        <!-- Payers on top, Operations and Agents side by side. Library logs (Configuration › Logs) are reached through Search. -->
         <div class="monitor-boxes">
           <section class="monitor-box monitor-box-wide monitor-box-payers" data-category="payers" aria-labelledby="box-payers-title">
-            <header class="monitor-box-header"><div><h2 id="box-payers-title">Payer apps</h2><p>Red or amber while today's log has an unresolved error or warning from the app's error rules.</p></div><span id="monitoring-update" role="status" class="services-note"></span></header>
-            <div id="monitoring-applications"></div>
+            <header class="monitor-box-header"><div><h2 id="box-payers-title">Payers</h2></div><span id="monitoring-update" role="status" class="services-note"></span></header>
+            <!-- Interfaces (payer apps) first, then web services (service engine, category webservices), in one list. -->
+            <div class="payer-rows"><div id="monitoring-applications"></div></div>
           </section>
           <section class="monitor-box" data-category="operations" aria-labelledby="box-operations-title">
             <header class="monitor-box-header"><div><h2 id="box-operations-title">Operations</h2></div></header>
@@ -186,19 +187,11 @@
           <section class="monitor-box" data-category="customers" aria-labelledby="box-customers-title">
             <header class="monitor-box-header"><div><h2 id="box-customers-title">Agents</h2></div></header>
             <div data-sources="customers"></div>          </section>
-          <!-- Logs: a reference library, not monitored. Categories and colours are set in Configuration › Logs. -->
-          <section class="monitor-box monitor-box-wide" data-category="logs" aria-labelledby="box-logs-title">
-            <header class="monitor-box-header">
-              <div><h2 id="box-logs-title">Logs</h2></div>
-              <div class="services-header-actions"><div class="incident-tabs" role="group" aria-label="Filter logs by category" data-log-filters></div></div>
-            </header>
-            <div class="log-library-grid" data-log-library role="list" aria-label="Logs"></div>
-          </section>
         </div>
       </section>
 
       <section class="search-screen" aria-label="Search" hidden>
-        <p id="order-search-status" role="status">Search every payer app, Operations, Agents and library log. Matches show which payer they belong to.</p>
+        <p id="order-search-status" role="status"></p>
         <div id="search-payers" aria-label="Payers found"></div>
         <div class="search-columns table-heading"><span>Payer · log</span><span>Time</span><span>Matching lines</span><span></span></div>
         <div id="order-search-results"></div>
@@ -227,14 +220,14 @@
         <!-- Payer list: the payer directory Search uses, pasted from Excel. -->
         <div class="configuration-layout payer-list-config" hidden>
           <div class="configuration-card payer-list-card">
-            <div class="payer-list-head"><div><h3>Payer list</h3><p>Copy the rows from Excel, heading row included, and paste them here. Columns are matched by heading: Main Payer, Py Code, Destin Country, Currency, Delivery, Name, Order Distribution, Interface Name, Interface Type, Partner Name, Partner Distribution, Phone Number, Email. Blank columns are ignored. Search links a log to a payer by Interface Name (the payer app's name) and by Py Code or Main Payer appearing in the log.</p></div><span id="payer-list-count" class="pill neutral">—</span></div>
+            <div class="payer-list-head"><div><h3>Payer list</h3><p>Copy the rows from Excel, heading row included, and paste them here. Columns are matched by heading: Main Payer, Py Code, Destin Country, Currency, Delivery, Name, Order Distribution, Interface Name, Interface Type, Partner Name, Partner Distribution, Phone Number, Email. Blank columns are ignored. Search links a log to a payer by Interface Name (the name in the Payers box) and by Py Code or Main Payer appearing in the log.</p></div><span id="payer-list-count" class="pill neutral">—</span></div>
             <textarea id="payer-list-paste" aria-label="Paste payer rows from Excel" rows="6" placeholder="Paste from Excel: Main Payer&#9;Py Code&#9;Destin Country&#9;…"></textarea>
             <div class="configuration-card-footer payer-list-footer"><span class="preview-label" id="payer-list-state" role="status"></span><div class="configuration-actions"><select id="payer-list-mode" aria-label="Import mode"><option value="merge">Add or update rows</option><option value="replace">Replace the whole list</option></select><button class="test-model" id="payer-list-clear" type="button">Clear list</button><button class="configuration-save" id="payer-list-import" type="button">Import pasted rows</button></div></div>
             <input id="payer-list-filter" type="search" aria-label="Filter payers" placeholder="Filter payers…">
             <div class="payer-list-table" id="payer-list-table" role="region" aria-label="Payer list" tabindex="0"></div>
           </div>
         </div>
-        <!-- Configuration for the Log sources boxes; shown when the area dropdown is not Payer apps. -->
+        <!-- Configuration for the Log sources boxes; shown when the area dropdown is not Payers. -->
         <div class="configuration-tabs source-config-tabs" role="tablist" aria-label="Log source configuration sections" hidden><button class="configuration-tab selected" role="tab" aria-selected="true" data-source-tab="errors">Errors</button><button class="configuration-tab" role="tab" aria-selected="false" data-source-tab="details">Source details</button></div>
         <div class="configuration-layout source-configuration" hidden>
           <aside class="profile-folders" aria-label="Log sources"><div class="folder-heading"><h2><span data-source-config-title>Sources</span> <span data-source-config-count></span></h2><button class="new-profile-button" type="button" data-source-config-add aria-label="Add a log source">+</button></div><div data-source-config-list></div></aside>

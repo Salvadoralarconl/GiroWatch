@@ -6,12 +6,15 @@ const libraryCategory=id=>logLibrary?.categories.find(item=>item.id===id);
 function libraryDot(color){const dot=serviceElement('span','log-category-dot');dot.style.setProperty('--log-color',color||'#8a94a6');return dot;}
 async function loadLogLibrary() {
   try {logLibrary=await api('/api/log-library');}
-  catch(error){const grid=document.querySelector('[data-log-library]');grid.replaceChildren(serviceElement('p','services-empty',error.message));return;}
+  catch(error){document.querySelector('[data-log-library]')?.replaceChildren(serviceElement('p','services-empty',error.message));return;}
   renderLogLibrary();
 }
 function renderLogLibrary() {
+  // The Logs box was removed from the Logs page; the list is still edited in Configuration › Logs.
+  const filters=document.querySelector('[data-log-filters]'),grid=document.querySelector('[data-log-library]');
+  if(!filters||!grid)return;
   if(!logLibraryFilter||!libraryCategory(logLibraryFilter))logLibraryFilter='';
-  const filters=document.querySelector('[data-log-filters]');filters.replaceChildren();
+  filters.replaceChildren();
   for(const category of [{id:'',name:'All'},...logLibrary.categories]) {
     const button=serviceElement('button',null,category.name);button.type='button';
     button.setAttribute('aria-pressed',String(category.id===logLibraryFilter));
@@ -19,7 +22,7 @@ function renderLogLibrary() {
     button.addEventListener('click',()=>{logLibraryFilter=category.id;renderLogLibrary();});
     filters.append(button);
   }
-  const grid=document.querySelector('[data-log-library]');grid.replaceChildren();
+  grid.replaceChildren();
   const shown=logLibrary.logs.filter(item=>!logLibraryFilter||item.category===logLibraryFilter)
     .sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'}));
   for(const item of shown) {
@@ -40,18 +43,23 @@ function renderLogLibrary() {
 // ---- Read-only viewer ------------------------------------------------------------
 const libraryDialog=serviceElement('dialog','application-log-dialog service-dialog');
 libraryDialog.setAttribute('aria-labelledby','library-log-title');
-// Toolbar: Refresh on the left, Open file location on the right. The note line only shows loading and problems.
-libraryDialog.innerHTML='<header><h2 id="library-log-title">Log</h2><button type="button" aria-label="Close log">×</button></header><div class="service-log-toolbar library-log-toolbar"><button type="button" class="test-model" data-library-refresh>Refresh</button><button type="button" class="test-model" data-library-reveal>Open file location</button></div><p class="service-log-note" role="status" hidden></p><pre class="service-log-lines" tabindex="0"></pre>';
+// Toolbar: the shared search and Refresh bar, with Open file location beside Refresh. The note line only shows loading and problems.
+libraryDialog.innerHTML='<header><h2 id="library-log-title">Log</h2><button type="button" aria-label="Close log">×</button></header><p class="service-log-note" role="status" hidden></p><pre class="service-log-lines" tabindex="0"></pre>';
 document.body.append(libraryDialog);
 libraryDialog.querySelector('header button').addEventListener('click',()=>libraryDialog.close());
 let libraryOpen=null;
+attachLogTools(libraryDialog,{refresh:()=>loadLibraryLog()});
+{
+  const reveal=serviceElement('button','log-tool-button','Open file location');reveal.type='button';reveal.dataset.libraryReveal='';
+  libraryDialog.querySelector('[data-log-refresh]').before(reveal);
+}
 function libraryNote(text){const note=libraryDialog.querySelector('.service-log-note');note.textContent=text;note.hidden=!text;}
 async function loadLibraryLog() {
   const pre=libraryDialog.querySelector('pre');pre.textContent='';libraryNote('Loading…');
   try {
     const result=await api(`/api/log-library-view?${new URLSearchParams({id:libraryOpen.id})}`);
     if(!result.available){libraryNote(result.note);return;}
-    libraryNote('');pre.textContent=result.lines.join('\n');pre.scrollTop=pre.scrollHeight;
+    libraryNote(result.truncated_before?'Newest 8 MB of a large file · earlier lines not shown':'');pre.textContent=result.lines.join('\n');pre.scrollTop=pre.scrollHeight;
     pre.title=`${result.file} · last written ${new Date(result.modified*1000).toLocaleString()}`;
   } catch(error){libraryNote(error.message);}
 }
@@ -60,7 +68,6 @@ function openLibraryLog(item) {
   if(!libraryDialog.open)libraryDialog.showModal();
   loadLibraryLog();
 }
-libraryDialog.querySelector('[data-library-refresh]').addEventListener('click',loadLibraryLog);
 libraryDialog.querySelector('[data-library-reveal]').addEventListener('click',async()=>{
   try{await api('/api/log-library-reveal',{id:libraryOpen.id});}catch(error){libraryNote(error.message);}
 });

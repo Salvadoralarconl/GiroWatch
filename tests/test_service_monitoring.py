@@ -134,6 +134,49 @@ class MonitorTests(ServiceTestCase):
         self.assertIn('256 KB', coverage['reason'])
         self.assertEqual(details['service']['condition']['state'], 'readable')
 
+    def test_web_service_colour_follows_only_the_newest_run(self):
+        from datetime import datetime
+        day = datetime.fromtimestamp(self.clock()).strftime('%Y-%m-%d')
+        line = lambda stamp, level, message: f'{day} {stamp}.000 {level}  [http-nio-8092-exec-1] - {message}\n'
+        self.write('user.log', line('09:00:00', 'INFO', 'Executing Login, userName: TEST') +
+                   line('09:00:01', 'ERROR', 'Names verification failed (301) - order: 1') +
+                   line('09:00:02', 'INFO', 'TEST Executing Logout'))
+        profile = self.add(name='TEST - Web service', category='webservices',
+                           files=[{'folder': '', 'selection': 'fixed', 'name': 'user.log'}])
+        self.assertEqual(profile['run_start'], 'Executing Login')
+        alert = self.scan(profile)['service']['alert']
+        self.assertEqual((alert['window'], alert['errors']), ('newest run', 1))
+        # A quiet scan keeps the newest run's error; it is not just the latest scan.
+        self.assertEqual(self.scan(profile)['service']['alert']['errors'], 1)
+        # The next run without errors turns it green, while the finding stays listed for today.
+        self.write('user.log', line('09:10:00', 'INFO', 'Executing Login, userName: TEST') + line('09:10:01', 'INFO', 'TEST Executing Logout'))
+        details = self.scan(profile)
+        self.assertEqual(details['service']['alert']['errors'], 0)
+        self.assertEqual(len(details['findings']), 1)
+        # A warning in the newest run counts as a warning, and Resolved errors stop counting.
+        self.write('user.log', line('09:20:00', 'INFO', 'Executing Login, userName: TEST') + line('09:20:01', 'WARN', 'Slow payer') +
+                   line('09:20:02', 'ERROR', 'Names verification failed (301) - order: 2'))
+        alert = self.scan(profile)['service']['alert']
+        self.assertEqual((alert['errors'], alert['warnings']), (1, 1))
+        error = next(item for item in self.monitor.details(profile['id'])['findings'] if 'order: 2' in item['excerpt'])
+        self.monitor.set_finding_status({'id': error['id'], 'status': 'Resolved'})
+        self.assertEqual(self.monitor.details(profile['id'])['service']['alert']['errors'], 0)
+
+    def test_log_from_actions_shows_the_whole_file_and_cuts_only_very_large_ones(self):
+        self.write('Agent.log', ''.join(log4j(f'09:{i // 60 % 60:02d}:{i % 60:02d}', 'INFO', f'line {i}') for i in range(3000)))
+        profile = self.add()
+        source = self.scan(profile)['sources'][0]['id']
+        result = self.monitor.log_context(profile['id'], source_id=source)
+        self.assertEqual(len(result['lines']), 3000)
+        self.assertIn('line 0', result['lines'][0]['text'])
+        self.assertIn('line 2999', result['lines'][-1]['text'])
+        self.assertFalse(result['truncated_before'])
+        self.monitor.FULL_LOG_BYTES = 4096
+        result = self.monitor.log_context(profile['id'], source_id=source)
+        self.assertTrue(result['truncated_before'])
+        self.assertIn('line 2999', result['lines'][-1]['text'])
+        self.assertLess(len(result['lines']), 100)
+
     def test_first_scan_does_not_raise_entries_older_than_backfill_window(self):
         self.write('Agent.log', '2026-01-02 10:00:00,000 ERROR [t][L] Months old\n' + log4j('10:00:00', 'ERROR', 'Today') +
                    log4j('10:00:01', 'INFO', 'x'))

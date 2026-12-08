@@ -69,7 +69,7 @@ def collect_sources(store):
     test_mode = getattr(store, 'local_test_mode', False)
     sources = []
     for name, folder in read_json(store.root / 'folder_profiles.json', {}).items():
-        sources.append({'name': name, 'kind': 'payer', 'label': 'Payer app', 'application': name,
+        sources.append({'name': name, 'kind': 'payer', 'label': 'Payer', 'application': name,
                         'folder': folder['path'], 'recursive': folder.get('recursive', True),
                         'patterns': ['*.log', '*.txt'], 'exclude': [], 'redact': False})
     for profile in store.services.profiles():
@@ -207,6 +207,67 @@ def run_parallel(tasks, seconds):
     done.wait(seconds)
     with lock:
         return dict(results), [key for key, _ in tasks if key not in results]
+
+
+FULL_VIEW_BYTES = 8 * 1024 * 1024
+
+
+def source_for(store, file):
+    """The search source a file belongs to, so only files search may read can be opened whole."""
+    target = Path(str(file or ''))
+    if not target.is_absolute() or not target.is_file():
+        raise ValueError('That log file is not available any more.')
+    resolved = target.resolve()
+    name = target.name.casefold()
+    for source in collect_sources(store):
+        root = Path(source['folder'])
+        try:
+            root_resolved = root.resolve()
+        except OSError:
+            continue
+        if resolved == root_resolved:
+            return source
+        if root_resolved not in resolved.parents:
+            continue
+        if not source['recursive'] and resolved.parent != root_resolved:
+            continue
+        included = any(fnmatch.fnmatch(name, pattern.casefold()) for pattern in source['patterns'])
+        excluded = any(fnmatch.fnmatch(name, pattern.casefold()) for pattern in source['exclude'])
+        if included and not excluded:
+            return source
+    raise ValueError('That file is not one of the logs GiroWatch searches.')
+
+
+def read_search_file(store, file):
+    """A searched log shown whole (the newest 8 MB of a larger file), with sensitive values masked like search."""
+    source = source_for(store, file)
+    path = Path(file)
+    size = path.stat().st_size
+    start = max(0, size - FULL_VIEW_BYTES)
+    with logs.open_shared(path) as handle:
+        first_line = 1
+        if start:
+            # Count the lines before the shown part so line numbers match the search results.
+            remaining = start
+            while remaining:
+                chunk = handle.read(min(CHUNK, remaining))
+                if not chunk:
+                    break
+                first_line += chunk.count(b'\n')
+                remaining -= len(chunk)
+            handle.seek(start)
+        data = handle.read(size - start)
+    lines = data.split(b'\n')
+    if start and lines:
+        lines = lines[1:]  # The first line may be cut in half.
+        first_line += 1
+    if lines and not lines[-1]:
+        lines.pop()
+    text = [logs.decode_line(raw) for raw in lines]
+    if source['redact']:
+        text = [logs.redact(line) for line in text]
+    return {'file': str(path), 'filename': path.name, 'source': source['name'], 'first_line': first_line,
+            'lines': [line[:4000] for line in text], 'truncated_before': start > 0}
 
 
 def search_all_logs(store, query, start='', end=''):

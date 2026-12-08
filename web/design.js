@@ -432,12 +432,88 @@ applicationActions.setAttribute('popover','manual');
 applicationActions.setAttribute('role','group');
 document.body.append(applicationActions);
 let applicationActionsTrigger=null;
+// ---- Search and Refresh bar shared by every log window -------------------------
+// Matches are painted with the CSS Highlight API, so the log text and any marked line stay untouched.
+const LOG_MATCH_LIMIT=5000;
+function attachLogTools(dialog,{refresh,lead}={}) {
+  const pre=dialog.querySelector('pre');
+  const bar=document.createElement('div');bar.className='log-tools';
+  bar.innerHTML=`<label class="log-find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" placeholder="Search in this log" aria-label="Search in this log" autocomplete="off" spellcheck="false"></label>
+<span class="log-find-count" aria-live="polite"></span>
+<button type="button" class="log-tool-button" data-log-prev aria-label="Previous match" title="Previous match (Shift+Enter)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
+<button type="button" class="log-tool-button" data-log-next aria-label="Next match" title="Next match (Enter)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+<button type="button" class="log-tool-button log-refresh" data-log-refresh title="Load the latest lines"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span>Refresh</span></button>`;
+  if(lead)bar.prepend(lead);
+  dialog.querySelector('header').after(bar);
+  const input=bar.querySelector('input'),count=bar.querySelector('.log-find-count');
+  const prev=bar.querySelector('[data-log-prev]'),next=bar.querySelector('[data-log-next]'),refreshButton=bar.querySelector('[data-log-refresh]');
+  refreshButton.hidden=!refresh;
+  let matches=[],current=-1,timer=null;
+  const highlights=typeof CSS!=='undefined'&&CSS.highlights&&typeof Highlight!=='undefined';
+  function paint() {
+    if(!highlights)return;
+    if(!dialog.open||!matches.length){CSS.highlights.delete('log-match');CSS.highlights.delete('log-current');return;}
+    CSS.highlights.set('log-match',new Highlight(...matches));
+    if(current>=0)CSS.highlights.set('log-current',new Highlight(matches[current]));else CSS.highlights.delete('log-current');
+  }
+  function show() {
+    const query=input.value.trim();
+    count.textContent=!query?'':!matches.length?'No matches':current<0?`${matches.length}${matches.length>=LOG_MATCH_LIMIT?'+':''} matches`:`${current+1} of ${matches.length}${matches.length>=LOG_MATCH_LIMIT?'+':''}`;
+    count.classList.toggle('log-find-empty',!!query&&!matches.length);
+    prev.disabled=next.disabled=!matches.length;
+    paint();
+  }
+  function find() {
+    matches=[];current=-1;
+    const query=input.value.trim();
+    if(query) {
+      const nodes=[],walker=document.createTreeWalker(pre,NodeFilter.SHOW_TEXT);let text='';
+      while(walker.nextNode()){nodes.push({node:walker.currentNode,start:text.length});text+=walker.currentNode.data;}
+      const pattern=new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi');
+      const locate=offset=>{let low=0,high=nodes.length-1;while(low<high){const middle=(low+high+1)>>1;if(nodes[middle].start<=offset)low=middle;else high=middle-1;}return nodes[low];};
+      for(let found;(found=pattern.exec(text))&&matches.length<LOG_MATCH_LIMIT;) {
+        const range=document.createRange(),from=locate(found.index),to=locate(found.index+found[0].length-1);
+        range.setStart(from.node,found.index-from.start);range.setEnd(to.node,found.index+found[0].length-to.start);
+        matches.push(range);
+      }
+    }
+    show();
+  }
+  function go(step) {
+    if(!matches.length)return;
+    // The first step from a fresh search goes to the newest match (logs are read from the bottom) or the oldest.
+    current=current<0?(step>0?0:matches.length-1):(current+step+matches.length)%matches.length;
+    show();
+    const box=pre.getBoundingClientRect(),spot=matches[current].getBoundingClientRect();
+    pre.scrollTop+=spot.top-box.top-pre.clientHeight/2;
+    if(spot.left<box.left||spot.right>box.left+pre.clientWidth)pre.scrollLeft+=spot.left-box.left-pre.clientWidth/3;
+    if(!highlights){const selection=getSelection();selection.removeAllRanges();selection.addRange(matches[current]);}
+  }
+  input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>{find();if(matches.length)go(-1);},150);});
+  input.addEventListener('keydown',event=>{
+    if(event.key==='Enter'){event.preventDefault();clearTimeout(timer);if(!matches.length)find();go(event.shiftKey?-1:1);}
+    else if(event.key==='Escape'&&input.value){event.preventDefault();event.stopPropagation();input.value='';find();}
+  });
+  prev.addEventListener('click',()=>go(-1));next.addEventListener('click',()=>go(1));
+  dialog.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();input.focus();input.select();}});
+  // New content (open, Refresh, a different file) is searched again with the same words.
+  new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(find,60);}).observe(pre,{childList:true,characterData:true,subtree:true});
+  refreshButton.addEventListener('click',async()=>{
+    if(refreshButton.disabled)return;
+    refreshButton.disabled=true;refreshButton.classList.add('log-refreshing');
+    try{await refresh();}finally{refreshButton.disabled=false;refreshButton.classList.remove('log-refreshing');}
+  });
+  dialog.addEventListener('close',()=>{input.value='';matches=[];current=-1;show();});
+  return {setRefreshable(on){refreshButton.hidden=!refresh||!on;}};
+}
+
 const applicationLogDialog=document.createElement('dialog');
 applicationLogDialog.className='application-log-dialog';
 applicationLogDialog.innerHTML='<header><h2>Application logs</h2><button type="button" aria-label="Close logs">×</button></header><p></p><pre tabindex="0"></pre>';
 document.body.append(applicationLogDialog);
+let applicationLogName=null;
+attachLogTools(applicationLogDialog,{refresh:()=>loadApplicationLog()});
 applicationLogDialog.querySelector('button').addEventListener('click',()=>applicationLogDialog.close());
-applicationLogDialog.addEventListener('click',event=>{if(event.target===applicationLogDialog){const r=applicationLogDialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)applicationLogDialog.close();}});
 function sizeApplicationLog() {
   const top=$('.topbar').getBoundingClientRect().top;
   const table=$('.error-table').getBoundingClientRect();
@@ -449,16 +525,141 @@ function sizeApplicationLog() {
 window.addEventListener('resize',()=>{if(applicationLogDialog.open)sizeApplicationLog();});
 applicationLogDialog.addEventListener('close',()=>{applicationLogDialog.style.width='';});
 async function openApplicationLog(application) {
+  applicationLogName=application;
   applicationLogDialog.querySelector('h2').textContent=`${application} · Logs`;
-  applicationLogDialog.querySelector('p').textContent='Loading…';
-  const pre=applicationLogDialog.querySelector('pre');pre.textContent='';
+  applicationLogDialog.querySelector('pre').textContent='';
   applicationLogDialog.showModal();
   sizeApplicationLog();
+  await loadApplicationLog();
+}
+// ---- Quick views and log windows close when you click outside them -------------------------
+// Both the press and the release must be outside, so dragging a text selection past the edge never closes one.
+{
+  const outside=(dialog,event)=>{const r=dialog.getBoundingClientRect();return event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom;};
+  let pressedOutside=null;
+  document.addEventListener('pointerdown',event=>{
+    const dialog=event.target;
+    pressedOutside=dialog instanceof HTMLDialogElement&&dialog.open&&dialog.classList.contains('application-log-dialog')&&outside(dialog,event)?dialog:null;
+  });
+  document.addEventListener('click',event=>{
+    const dialog=event.target;
+    if(dialog===pressedOutside&&dialog.open&&outside(dialog,event))dialog.close();
+    pressedOutside=null;
+  });
+}
+
+// ---- Web service payers: drawn in the Payers list with exactly the interface row markup -------
+// Their data comes from the service engine (services.js, category "webservices"); this redraws only their rows.
+function appendWebServiceRows(list=document.getElementById('monitoring-applications')) {
+  if(!list)return;
+  list.querySelectorAll('.webservice-row').forEach(row=>row.remove());
+  const data=typeof servicesData!=='undefined'?servicesData:null;
+  const services=(data?.services||[]).filter(item=>item.category==='webservices')
+    .sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'}));
+  for(const service of services) {
+    // Like the interfaces: red or amber only while the newest run (from the last Executing Login) has an unresolved error or warning.
+    const status=serviceStripStatus(service);
+    if(service.alert?.window==='newest run'&&status.tone==='stable'&&service.alert.warnings){status.tone='warning';status.label='Warning';}
+    const tone=['stable','warning','error'].includes(status.tone)?status.tone:'neutral';
+    const row=document.createElement('div');row.className=`application-strip ${tone}-strip webservice-row`;
+    const scanning=serviceIsScanning(service)&&service.enabled;
+    row.classList.toggle('application-scanning',scanning);row.setAttribute('aria-busy',String(scanning));
+    const name=document.createElement('span');name.textContent=service.name;
+    name.prepend(Object.assign(document.createElement('span'),{className:'payer-kind payer-kind-webservice',textContent:'Web service'}));
+    const state=document.createElement('span');state.className='monitoring-state';
+    const label=document.createElement('span');label.textContent=status.label;
+    const actionsButton=document.createElement('button');actionsButton.type='button';actionsButton.className='monitoring-run-button';
+    const actionsText=document.createElement('span');actionsText.textContent='Actions';actionsText.style.whiteSpace='nowrap';actionsButton.append(actionsText);
+    actionsButton.setAttribute('aria-label',`Actions for ${service.name}`);actionsButton.setAttribute('aria-expanded','false');actionsButton.setAttribute('aria-haspopup','true');
+    actionsButton.addEventListener('click',()=>openServiceActions(actionsButton,service));
+    const dot=document.createElement('span');dot.className=`status-dot ${tone}-dot`;dot.setAttribute('aria-hidden','true');
+    dot.classList.toggle('status-processing',scanning);
+    state.append(label,actionsButton,dot);row.append(name,state);
+    row.title=service.activity?.last_write?`Last log write ${new Date(service.activity.last_write).toLocaleString()}`:'No log write seen';
+    row.setAttribute('aria-label',`${service.name} (web service): ${status.label}`);
+    row.tabIndex=0;row.setAttribute('aria-haspopup','dialog');
+    row.addEventListener('click',event=>{if(!event.target.closest('button'))openServiceDetails(service.id);});
+    row.addEventListener('keydown',event=>{if(event.target===row&&['Enter',' '].includes(event.key)){event.preventDefault();openServiceDetails(service.id);}});
+    list.append(row);
+  }
+}
+
+// ---- Payer app quick view: the same layout as the Operations and Agents quick view -------
+let payerDetailsDialog=null,payerDetailsApp=null;
+function openPayerAppDetails(app) {
+  if(!payerDetailsDialog) {
+    payerDetailsDialog=serviceElement('dialog','application-log-dialog service-dialog');
+    payerDetailsDialog.setAttribute('aria-labelledby','payer-details-title');
+    // Open full log is a full-width bar fixed to the bottom of the window.
+    payerDetailsDialog.innerHTML='<header><h2 id="payer-details-title">Payer</h2><button type="button" aria-label="Close payer details">×</button></header><div class="service-dialog-body"></div><footer class="payer-details-footer"><button type="button" class="test-model payer-full-log">Open full log</button></footer>';
+    document.body.append(payerDetailsDialog);
+    payerDetailsDialog.querySelector('.payer-full-log').addEventListener('click',()=>{if(payerDetailsApp)openApplicationLog(payerDetailsApp.name);});
+    payerDetailsDialog.querySelector('header button').addEventListener('click',()=>payerDetailsDialog.close());
+    payerDetailsDialog.addEventListener('close',()=>{payerDetailsApp=null;});
+  }
+  payerDetailsApp=app;
+  payerDetailsDialog.querySelector('h2').textContent=app.name;
+  payerDetailsDialog.querySelector('.service-dialog-body').replaceChildren(serviceElement('p','service-log-note','Loading…'));
+  if(!payerDetailsDialog.open)payerDetailsDialog.showModal();
+  loadPayerAppDetails();
+}
+async function loadPayerAppDetails() {
+  const app=payerDetailsApp;if(!app)return;
+  const body=payerDetailsDialog.querySelector('.service-dialog-body');
+  let incidents;
+  try {incidents=(await api('/api/home-errors')).incidents.filter(item=>item.application.toLowerCase()===app.name.toLowerCase());}
+  catch(error){body.replaceChildren(serviceElement('p','service-log-note',error.message));return;}
+  if(payerDetailsApp!==app)return;
+  const open=incidents.filter(item=>item.status!=='Resolved');
+  const errors=open.filter(item=>item.severity==='Error').length,warnings=open.length-errors;
+  const label=[errors?`${errors} error${errors===1?'':'s'}`:'',warnings?`${warnings} warning${warnings===1?'':'s'}`:''].filter(Boolean).join(' · ')||
+    (app.color==='green'?'No errors today':app.message?.startsWith('Setup needed')?'Setup needed':'Waiting for the first scan');
+  const facts=serviceElement('dl','service-facts');
+  serviceFact(facts,'Findings',servicePill(label,errors?'error':warnings?'warning':app.color==='green'?'stable':'neutral'));
+  serviceFact(facts,"Today's log",app.filename||'—');
+  serviceFact(facts,'Last scan',app.checked_at?new Date(app.checked_at).toLocaleString():'Not scanned');
+  serviceFact(facts,'What is checked','Latest run',"From the last BEGIN PROCESS line to the end of today's log.");
+  const heading=serviceElement('h3',null,`Findings today (${incidents.length})`);
+  const list=serviceElement('div','service-findings');
+  for(const incident of incidents) {
+    const card=serviceElement('article',`service-finding ${incident.severity==='Error'?'finding-error':'finding-warning'}${incident.status==='Resolved'?' resolved':''}`);
+    const text=serviceElement('div');
+    const title=serviceElement('p');title.append(servicePill(incident.severity,incident.severity==='Error'?'error':'warning'),document.createTextNode(' '+incident.message));
+    text.append(title,serviceElement('small',null,[incident.filename,`line ${incident.line_number}`,
+      incident.occurrence_count>1?`${incident.occurrence_count} times`:'',incident.time?`last ${serviceTime(incident.time)}`:''].filter(Boolean).join(' · ')));
+    if(incident.notes)text.append(serviceElement('small',null,incident.notes));
+    const actions=serviceElement('div','service-finding-actions');
+    const field=serviceElement('label','error-info-field');field.setAttribute('aria-label',`Status for ${incident.message}`);
+    const select=document.createElement('select');select.setAttribute('aria-label','Finding status');
+    for(const value of ['Active','Investigating','Resolved'])select.add(new Option(value,value));
+    select.value=incident.status;select.dataset.status=incident.status;
+    select.addEventListener('change',async()=>{
+      select.disabled=true;
+      try{await api('/api/home-error-status',{id:incident.id,status:select.value});incident.status=select.value;await refreshHomeErrors();await refreshMonitoring();await loadPayerAppDetails();}
+      catch(error){select.value=incident.status;notify(error.message,null,true);}
+      finally{select.dataset.status=select.value;select.disabled=false;}
+    });
+    field.append(select);
+    const view=serviceElement('button','test-model','View log');view.type='button';
+    view.addEventListener('click',()=>openHomeError(incident.id));
+    actions.append(field,view);
+    card.append(text,actions);
+    if(incident.line)card.append(serviceElement('pre',null,incident.line));
+    list.append(card);
+  }
+  if(!incidents.length)list.append(serviceElement('p','service-log-note',app.color==='green'?'No errors or warnings in the latest run.':'Nothing found yet.'));
+  const scroll=body.scrollTop;
+  body.replaceChildren(facts,heading,list);
+  body.scrollTop=scroll;
+}
+async function loadApplicationLog() {
+  const note=applicationLogDialog.querySelector('p'),pre=applicationLogDialog.querySelector('pre');
+  note.textContent='Loading…';
   try{
-    const result=await api(`/api/application-log?application=${encodeURIComponent(application)}`);
-    applicationLogDialog.querySelector('p').textContent=result.filename+' · Full log';
+    const result=await api(`/api/application-log?application=${encodeURIComponent(applicationLogName)}`);
+    note.textContent=`${result.filename} · Full log · loaded ${new Date().toLocaleTimeString()}`;
     pre.textContent=result.text;pre.scrollTop=pre.scrollHeight;
-  }catch(error){applicationLogDialog.querySelector('p').textContent=error.message;}
+  }catch(error){note.textContent=error.message;}
 }
 applicationActions.addEventListener('toggle',event=>{
   applicationActionsTrigger?.setAttribute('aria-expanded',String(event.newState==='open'));
@@ -476,16 +677,14 @@ document.addEventListener('keydown',event=>{
   }
 });
 window.addEventListener('hashchange',()=>applicationActions.hidePopover());
-// Restart has no server flag: the request itself lasts until the app reopens, so track it here.
+// A manual scan is tracked here until the server reports it.
 const applicationActivity=new Map(),scanVisibleUntil=new Map();
 function setApplicationActivity(name,activity) {
   if(activity)applicationActivity.set(name,activity);else applicationActivity.delete(name);
   document.querySelectorAll('[data-activity-app]').forEach(element=>{
     if(element.dataset.activityApp!==name)return;
     if(element.classList.contains('status-dot')){element.classList.toggle('status-processing',!!activity||element.dataset.processing==='true');if(activity)element.style.animationDelay=`-${Date.now()%800}ms`;}
-    else element.dataset.activity=activity||element.dataset.serverActivity||'';
   });
-  updateApplicationTimers();
 }
 function openApplicationActions(trigger,app,busy) {
   if(applicationActions.matches(':popover-open')&&applicationActionsTrigger===trigger){applicationActions.hidePopover();return;}
@@ -493,29 +692,20 @@ function openApplicationActions(trigger,app,busy) {
   applicationActionsTrigger=trigger;
   applicationActions.setAttribute('aria-label',`${app.name} actions`);
   applicationActions.replaceChildren();
-  for(const action of ['Scan','Logs','Run','Restart']) {
+  for(const action of ['Scan','Logs']) {
     const item=document.createElement('button');item.type='button';item.textContent=action;
-    // Run and Restart are greyed out when there is no control profile or the application cannot be reached from this PC.
-    // Local test windows (Test Interface, test mode simulators) can still be reopened with Restart while closed.
-    const reopenable=action==='Restart'&&(app.name==='Test Interface'||localTestMode);
-    const unreachable=!app.control_available||(app.process_running===false&&!reopenable);
-    item.disabled=action==='Scan'?busy:['Run','Restart'].includes(action)&&unreachable;
-    if(['Run','Restart'].includes(action)&&unreachable)item.title=app.control_available?'The application cannot be reached from this PC.':'No application controls are set up for this application.';
-        item.addEventListener('click',async()=>{
+    item.disabled=action==='Scan'&&busy;
+    item.addEventListener('click',async()=>{
       applicationActions.hidePopover();
       if(action==='Logs'){await openApplicationLog(app.name);return;}
       trigger.disabled=true;
-      const activity={Scan:'Scanning',Restart:'Restarting'}[action];
-      if(activity)setApplicationActivity(app.name,activity);
-      try{
-        if(action==='Scan')await api('/api/monitoring-scan',{application:app.name});
-        else await api('/api/application-action',{application:app.name,action:action.toLowerCase()});
-      }
+      setApplicationActivity(app.name,'Scanning');
+      try{await api('/api/monitoring-scan',{application:app.name});}
       catch(error){notify(error.message,null,true);}
       finally{
         trigger.disabled=false;
-        // A scan keeps showing while the server reports it; a restart hands over to Running.
-        if(activity)setApplicationActivity(app.name,null);
+        // A scan keeps showing while the server reports it.
+        setApplicationActivity(app.name,null);
         await refreshMonitoring();
       }
     });
@@ -540,35 +730,34 @@ async function refreshMonitoring() {
     for(const app of sortMonitoringApplications(result.applications)) {
       const row=document.createElement('div');
       const tone={green:'stable',yellow:'warning',red:'error'}[app.color]||'neutral';
-      // Colour and status come only from the logs; reaching the application only affects Run and Restart in Actions.
+      // Colour and status come only from the logs; reaching the application does not change them.
       row.className=`application-strip ${tone}-strip`;
       row.classList.toggle('application-scanning',!!app.scanning);
       row.setAttribute('aria-busy',String(!!app.scanning));
       const name=document.createElement('span'); name.textContent=app.name;
+      name.prepend(Object.assign(document.createElement('span'),{className:'payer-kind payer-kind-interface',textContent:'Interface'}));
       const state=document.createElement('span'); state.className='monitoring-state';
-      const timing=document.createElement('span');timing.className=`application-timer ${tone}-timer`;
-      timing.dataset.nextRun=app.next_run_at||'';timing.dataset.stopped=String(app.process_running===false);timing.dataset.pending=String(app.live_timer_state?app.live_timer_state==='running':!!app.pending);
-
       // Scans often finish between polls; keep "Scanning" up long enough to be seen.
       if(app.scanning)scanVisibleUntil.set(app.name,Date.now()+1200);
       const showScanning=app.scanning||(scanVisibleUntil.get(app.name)||0)>Date.now();
-      timing.dataset.activityApp=app.name;timing.dataset.serverActivity=showScanning?'Scanning':'';
-      timing.dataset.activity=applicationActivity.get(app.name)||timing.dataset.serverActivity;
       const label=document.createElement('span');
       label.textContent=({green:'No errors',yellow:'Warning',red:'Error'}[app.color]||'Waiting');
       if(!app.color && !app.pending) label.textContent=app.message?.startsWith('Setup needed')?'Setup needed':app.message?.startsWith('Waiting')?'Waiting':'Unavailable';
       const dot=document.createElement('span'); dot.className=`status-dot ${tone}-dot`; dot.setAttribute('aria-hidden','true');
       const processing=app.process_running!==false&&(app.live_timer_state?app.live_timer_state==='running':!!app.pending);
       dot.dataset.activityApp=app.name;dot.dataset.processing=String(processing);
-      const spinning=processing||!!timing.dataset.activity;
+      const spinning=processing||showScanning||applicationActivity.has(app.name);
       dot.classList.toggle('status-processing',spinning);
       if(spinning)dot.style.animationDelay=`-${Date.now()%800}ms`;
       const actionsButton=document.createElement('button');actionsButton.type='button';actionsButton.className='monitoring-run-button';
       const actionsText=document.createElement('span');actionsText.textContent='Actions';actionsText.style.whiteSpace='nowrap';actionsButton.append(actionsText);
       actionsButton.setAttribute('aria-label',`Actions for ${app.name}`);actionsButton.setAttribute('aria-expanded','false');
       actionsButton.addEventListener('click',()=>openApplicationActions(actionsButton,app,!!(result.scanning||result.queued)));
-      state.append(label,actionsButton,timing,dot); row.append(name,state);
+      state.append(label,actionsButton,dot); row.append(name,state);
       row.setAttribute('aria-label',`${app.name}: ${label.textContent}${app.color?` (${app.color})`:''}`);
+      row.tabIndex=0;row.setAttribute('aria-haspopup','dialog');row.dataset.app=app.name;
+      row.addEventListener('click',event=>{if(!event.target.closest('button'))openPayerAppDetails(app);});
+      row.addEventListener('keydown',event=>{if(event.target===row&&['Enter',' '].includes(event.key)){event.preventDefault();openPayerAppDetails(app);}});
       list.append(row);
       const mini=document.createElement('div'); mini.className='application-row';
       mini.classList.toggle('application-scanning',!!app.scanning);
@@ -580,10 +769,11 @@ async function refreshMonitoring() {
       miniActions.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>';
       miniActions.addEventListener('click',()=>openApplicationActions(miniActions,app,!!(result.scanning||result.queued)));
       miniControls.append(miniActions,dot.cloneNode(true));
-      mini.append(name.cloneNode(true),miniControls);
+      const miniName=name.cloneNode(true);miniName.querySelector('.payer-kind')?.remove();mini.append(miniName,miniControls);
       miniList.append(mini);
     }
-    if(!result.applications.length) {const empty=document.createElement('p');empty.textContent='No configured applications.';list.append(empty);miniList.append(empty.cloneNode(true));}
+    appendWebServiceRows(list);
+    if(!result.applications.length&&!list.children.length) {const empty=document.createElement('p');empty.textContent='No configured applications.';list.append(empty);miniList.append(empty.cloneNode(true));}
     $('#monitoring-update').textContent=result.error?result.error:result.scanning?'Scanning…':result.last_scan?`Last scan ${new Date(result.last_scan).toLocaleTimeString()}`:'No scans yet';
     const wasScanning=monitoringBusy||monitoringManual;
     monitoringBusy=!!(result.scanning||result.queued);
@@ -599,21 +789,9 @@ async function refreshMonitoring() {
     monitoringLastScan=result.last_scan;
     if(monitoringManual&&result.last_scan!==monitoringBeforeManual&&!monitoringBusy) monitoringManual=false;
     updateMonitoringCountdown();
-    updateApplicationTimers();
   } catch(error) {$('#monitoring-update').textContent=error.message; monitoringBusy=false; monitoringManual=false; monitoringNextScan=null; updateMonitoringCountdown(); $('#monitoring-countdown').textContent='Scan unavailable';}
   finally {monitoringLoading=false;}
 }
-function updateApplicationTimers(){
-  document.querySelectorAll('[data-next-run]').forEach(timer=>{
-    if(timer.dataset.activity){timer.textContent=timer.dataset.activity;return;}
-    if(timer.dataset.stopped==='true'){timer.textContent='—';return;}
-    if(timer.dataset.pending==='true'){timer.textContent='Running';return;}
-    if(!timer.dataset.nextRun){timer.textContent='—';return;}
-    const seconds=Math.max(0,Math.floor((Date.parse(timer.dataset.nextRun)-Date.now())/1000));
-    timer.textContent=`${seconds>=3600?String(Math.floor(seconds/3600)).padStart(2,'0')+':':''}${String(Math.floor(seconds/60)%60).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
-  });
-}
-setInterval(updateApplicationTimers,1000);
 async function requestMonitoringScan() {
   if(monitoringManual||monitoringBusy) return;
   monitoringBeforeManual=monitoringLastScan; monitoringManual=true; monitoringNextScan=null; updateMonitoringCountdown();
@@ -794,6 +972,7 @@ async function openHomeError(id) {
     const {incident}=await api(`/api/home-errors?id=${encodeURIComponent(id)}`);
     $('#home-error-title').textContent=`${incident.application} · ${incident.severity}`;
     $('#home-error-summary').textContent=[incident.message,incident.filename,`Line ${incident.line_number}`,incident.occurrence_count>1?`${incident.occurrence_count} occurrences (${incident.first_time.replace('T',' ')} – ${incident.time.replace('T',' ')})`:'',incident.status].filter(Boolean).join(' · ');
+    searchFullLogRequest++;$('#home-error-context').dataset.pendingScroll='';  // A search's full log must not replace this.
     $('#home-error-context').textContent=incident.context.join('\n');
     const info=$('#home-error-info');info.replaceChildren();
     const details=document.createElement('dl');details.className='error-info-details';
@@ -867,12 +1046,8 @@ function openSearchResult(item) {
   const first=item.start_line+item.hits[0];
   $('#home-error-title').textContent=`${item.payers.length?payerTitle(item.payers[0]):item.source} · ${item.filename}`;
   $('#home-error-summary').textContent=[item.file,`lines ${item.start_line}–${item.start_line+item.lines.length-1}`,item.time?shortTime(item.time):''].filter(Boolean).join(' · ');
-  const log=$('#home-error-context');log.replaceChildren();
-  item.lines.forEach((line,index)=>{
-    if(index)log.append('\n');
-    if(item.hits.includes(index)){const mark=document.createElement('mark');mark.textContent=line;log.append(mark);}
-    else log.append(line);
-  });
+  // Logs tab: the whole file with every matching line marked, scrolled to this result (loaded below).
+  const log=$('#home-error-context');log.replaceChildren('Loading the full log…');
   const info=$('#home-error-info');info.replaceChildren();
   const overview=document.createElement('dl');overview.className='error-info-details';
   for(const [label,value] of Object.entries({Search:activeSearch?.query,Log:`${item.source} (${item.label})`,File:item.file,Line:first,When:shortTime(item.time)||`File modified ${shortTime(item.modified)}`})) {
@@ -890,15 +1065,47 @@ function openSearchResult(item) {
     info.append(title,why,payerDetails(payer));
   }
   if(item.payers.length>10){const more=document.createElement('p');more.className='payer-reason';more.textContent=`${item.payers.length-10} more payers use this interface.`;info.append(more);}
-  const previewHeading=document.createElement('h3');previewHeading.textContent='Matching lines';
-  const preview=document.createElement('pre');preview.className='error-info-preview';
-  item.hits.forEach((index,position)=>{if(position)preview.append('\n');appendHighlighted(preview,item.lines[index],activeSearch?.query||'');});
+  // Info shows the lines around the match, with the matching lines highlighted.
+  const previewHeading=document.createElement('h3');previewHeading.textContent='Log preview';
+  const preview=document.createElement('pre');preview.className='error-info-preview search-context-preview';
+  item.lines.forEach((line,index)=>{
+    if(index)preview.append('\n');
+    if(item.hits.includes(index)){const mark=document.createElement('mark');appendHighlighted(mark,line,activeSearch?.query||'');preview.append(mark);}
+    else preview.append(line);
+  });
   info.append(previewHeading,preview);
   selectErrorTab('info');
   loadDetailContacts(item.kind==='payer'?item.source:(item.payers[0]?.interface_name||item.source));
   sizeErrorInfo();$('#home-error-details').showModal();
-  const firstMark=log.querySelector('mark');
-  if(firstMark)requestAnimationFrame(()=>{log.scrollTop=firstMark.offsetTop-log.clientHeight/3;});
+  const firstPreviewMark=preview.querySelector('mark');
+  if(firstPreviewMark)requestAnimationFrame(()=>{preview.scrollTop=firstPreviewMark.offsetTop-preview.clientHeight/3;});
+  loadSearchFullLog(item,log);
+}
+let searchFullLogRequest=0;
+async function loadSearchFullLog(item,log) {
+  const request=++searchFullLogRequest;
+  let result;
+  try {result=await api(`/api/search-log?${new URLSearchParams({file:item.file})}`);}
+  catch(error){if(request===searchFullLogRequest)log.replaceChildren(error.message);return;}
+  if(request!==searchFullLogRequest)return;
+  const query=activeSearch?.query||'';
+  const pattern=query?new RegExp(`(?<![A-Za-z0-9])${query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?![A-Za-z0-9])`,'i'):null;
+  const target=item.start_line+item.hits[0]-result.first_line;
+  // Plain stretches go in as single text nodes; only matching lines become <mark>, so large logs stay quick.
+  const fragment=document.createDocumentFragment();let plain=[],targetMark=null;
+  if(result.truncated_before)plain.push(`… earlier lines not shown (newest 8 MB of ${result.filename})`);
+  result.lines.forEach((line,index)=>{
+    if(pattern&&pattern.test(line)) {
+      if(plain.length){fragment.append(plain.join('\n')+'\n');plain=[];}
+      const mark=document.createElement('mark');appendHighlighted(mark,line,query);fragment.append(mark,'\n');
+      if(index===target||(!targetMark&&index>target))targetMark=mark;
+    } else plain.push(line);
+  });
+  if(plain.length)fragment.append(plain.join('\n'));
+  log.replaceChildren(fragment);
+  // The Logs tab may still be hidden: scroll once it is shown.
+  const scroll=()=>{if(targetMark&&log.clientHeight)log.scrollTop=targetMark.offsetTop-log.clientHeight/3;};
+  scroll();log.dataset.pendingScroll='true';log._scrollToResult=scroll;
 }
 $('#home-error-details header button').addEventListener('click',()=>$('#home-error-details').close());
 $('#home-error-details').addEventListener('click',event=>{
@@ -915,6 +1122,8 @@ function selectErrorTab(view) {
   $('#home-error-context').hidden=view!=='log';$('#home-error-info').hidden=view!=='info';
   $('#home-error-contact').hidden=view!=='contact';
   $('#home-error-summary').hidden=view!=='log';
+  const log=$('#home-error-context');
+  if(view==='log'&&log.dataset.pendingScroll==='true'){log.dataset.pendingScroll='';requestAnimationFrame(()=>log._scrollToResult?.());}
 }
 for(const name of ['info','log','contact']) {
   const tab=$(`#error-tab-${name}`);
@@ -1047,7 +1256,86 @@ function renderContactApps() {
   }
   if(!list.children.length){const empty=document.createElement('p');empty.className='contacts-empty';empty.textContent='No applications found.';list.append(empty);}
 }
-function currentContacts() {const records=contactDrafts.get(contactApplication)||contactRecords[contactApplication]||[];return records.length?records:contactApplication?[{payer:'',country:'',code:'',phone:'',email:'',notes:''}]:[];}
+// Py codes: one row per code, each with its own Partner distribution. Enter adds a row below; Backspace in an
+// empty box goes back. A column pasted from Excel fills one row per code, skipping blanks and repeats; new rows
+// take the distribution of the row above. Saved as codes [{code, distribution}] plus the codes one per line.
+function contactCodes(record) {
+  if(Array.isArray(record.codes))return record.codes.filter(item=>item&&item.code);
+  // Saved before per-code distributions: every code gets the contact's distribution.
+  return [...new Set(String(record.code||'').split(/[\s,;]+/).map(code=>code.trim()).filter(Boolean))].map(code=>({code,distribution:record.distribution||''}));
+}
+function distributionSelect(value) {
+  const select=document.createElement('select');select.setAttribute('aria-label','Partner distribution');
+  select.add(new Option('Partner distribution',''));
+  for(const option of PARTNER_DISTRIBUTIONS)select.add(new Option(option,option));
+  // A value saved before this list existed is kept rather than silently dropped.
+  if(value&&!PARTNER_DISTRIBUTIONS.includes(value))select.add(new Option(value,value));
+  select.value=value||'';
+  return select;
+}
+function pyCodeList(entries,onChange) {
+  const group=document.createElement('div');group.className='contact-field contact-field-code';group.setAttribute('role','group');
+  const title=document.createElement('span');title.id=`py-codes-${Math.random().toString(36).slice(2)}`;title.textContent='Py codes and partner distribution';
+  group.setAttribute('aria-labelledby',title.id);
+  const list=document.createElement('div');list.className='py-code-list';
+  const hint=document.createElement('small');hint.className='py-code-hint';hint.textContent='Type a code and press Enter for the next one. Each code has its own partner distribution.';
+  group.append(title,list,hint);
+  const boxes=()=>[...list.querySelectorAll('input')];
+  const codes=()=>boxes().map(box=>box.value.trim()).filter(Boolean);
+  const save=()=>onChange([...list.querySelectorAll('.py-code-row')].map(row=>({code:row.querySelector('input').value.trim(),distribution:row.querySelector('select').value})).filter(item=>item.code));
+  function add(code='',after=null,distribution=null) {
+    const row=document.createElement('div');row.className='py-code-row';
+    const input=document.createElement('input');input.value=code;input.maxLength=40;input.spellcheck=false;input.autocomplete='off';
+    input.placeholder='Py code';input.setAttribute('aria-label','Py code');
+    const above=after?.querySelector('select')?.value??list.lastElementChild?.querySelector('select')?.value??'';
+    const select=distributionSelect(distribution??above);
+    select.addEventListener('change',save);
+    const remove=document.createElement('button');remove.type='button';remove.className='py-code-remove';remove.textContent='×';remove.setAttribute('aria-label','Remove this Py code');
+    remove.addEventListener('click',()=>{
+      const neighbour=row.previousElementSibling||row.nextElementSibling;
+      if(boxes().length===1){input.value='';input.focus();}else{row.remove();neighbour?.querySelector('input').focus();}
+      save();
+    });
+    input.addEventListener('input',()=>{input.setCustomValidity('');save();});
+    input.addEventListener('keydown',event=>{
+      if(event.key==='Enter') {
+        event.preventDefault();
+        const text=input.value.trim();
+        if(!text)return;
+        if(boxes().some(box=>box!==input&&box.value.trim()===text)){input.setCustomValidity('This Py code is already in the list.');input.reportValidity();return;}
+        const following=row.nextElementSibling?.querySelector('input');
+        if(following&&!following.value.trim())following.focus();else add('',row).focus();
+      } else if(event.key==='Backspace'&&!input.value&&boxes().length>1) {
+        event.preventDefault();
+        const previous=row.previousElementSibling?.querySelector('input')||row.nextElementSibling?.querySelector('input');
+        row.remove();previous?.focus();save();
+      }
+    });
+    input.addEventListener('paste',event=>{
+      const pasted=event.clipboardData?.getData('text')||'';
+      if(!/[\s,;]/.test(pasted.trim()))return;
+      event.preventDefault();
+      const existing=new Set(codes());
+      const fresh=[...new Set(pasted.split(/[\s,;]+/).map(item=>item.trim()).filter(Boolean))].filter(item=>!existing.has(item));
+      if(!fresh.length)return;
+      let anchor=row;
+      if(!input.value.trim())input.value=fresh.shift();
+      for(const item of fresh){add(item,anchor);anchor=anchor.nextElementSibling;}
+      if(boxes().at(-1).value.trim())add().focus();
+      save();
+    });
+    row.append(input,select,remove);
+    if(after)after.after(row);else list.append(row);
+    return input;
+  }
+  const seen=new Set();
+  for(const entry of entries){if(seen.has(entry.code))continue;seen.add(entry.code);add(entry.code,null,entry.distribution||'');}
+  add();  // Always an empty row at the end, ready for the next code.
+  return group;
+}
+// Partner distribution choices, each listed once.
+const PARTNER_DISTRIBUTIONS=['Our Network','Interface','EPayer','Web Service','Web Service/Interface'];
+function currentContacts() {const records=contactDrafts.get(contactApplication)||contactRecords[contactApplication]||[];return records.length?records:contactApplication?[{payer:'',country:'',main:'',distribution:'',code:'',phone:'',email:'',notes:''}]:[];}
 function markContactDraft(records) {
   contactDrafts.set(contactApplication,records);contactDirty=true;$('#contacts-save-state').textContent='Unsaved changes';renderContactApps();
 }
@@ -1063,10 +1351,15 @@ function renderContacts() {
     const header=document.createElement('header'),heading=document.createElement('h3'),remove=document.createElement('button');heading.textContent=record.payer||`Contact ${index+1}`;remove.type='button';remove.textContent='Remove';remove.className='contact-remove';
     remove.addEventListener('click',()=>{const next=structuredClone(currentContacts());next.splice(index,1);markContactDraft(next);renderContacts();});heading.textContent='Contact information';header.append(heading);card.append(header);
     const grid=document.createElement('div');grid.className='contact-fields';
-    for(const [field,title] of Object.entries({payer:'Payer name',country:'Country',code:'Payer code(s)',phone:'Phone number(s)',email:'Email address(es)',notes:'Notes'})) {
+    for(const [field,title] of Object.entries({payer:'Payer name',country:'Country',main:'Main payer',code:'Py codes',phone:'Phone number(s)',email:'Email address(es)',notes:'Notes'})) {
+      if(field==='code') {
+        // Partner distribution is chosen per Py code; the contact-wide value is only a fallback for older records.
+        grid.append(pyCodeList(contactCodes(record),entries=>{const next=structuredClone(currentContacts());next[index].codes=entries;next[index].code=entries.map(item=>item.code).join('\n');markContactDraft(next);}));
+        continue;
+      }
       const label=document.createElement('label');label.textContent=title;label.className=`contact-field contact-field-${field}`;
-      const input=document.createElement(field==='notes'||field==='email'||field==='phone'?'textarea':'input');if(input.tagName==='TEXTAREA')input.rows=field==='notes'?3:2;
-      input.value=record[field]||'';input.placeholder={payer:'Payer or support team',country:'Country',code:'Code or codes',phone:'Phone numbers and extensions',email:'Email addresses',notes:'Instructions, support hours, or escalation details'}[field];input.maxLength=10000;
+      const input=document.createElement(['notes','email','phone'].includes(field)?'textarea':'input');if(input.tagName==='TEXTAREA')input.rows=field==='notes'?3:2;
+      input.value=record[field]||'';input.placeholder={payer:'Payer or support team',country:'Country',main:'e.g. 0002600',phone:'Phone numbers and extensions',email:'Email addresses',notes:'Instructions, support hours, or escalation details'}[field];input.maxLength=10000;
       if(field==='phone'||field==='email')input.rows=Math.max(5,input.value.split('\n').length+1);
       input.addEventListener('input',()=>{const next=structuredClone(currentContacts());next[index][field]=input.value;markContactDraft(next);if(field==='payer')heading.textContent=input.value||`Contact ${index+1}`;});label.append(input);grid.append(label);
     }

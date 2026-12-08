@@ -95,6 +95,32 @@ class SearchAllLogsTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_full_log_view_opens_only_searched_files_and_keeps_line_numbers(self):
+        import log_search
+        result = self.store.search('abc123')
+        payer = next(item for item in result['results'] if item['source'] == 'UNITELLER')
+        whole = self.store.search_log(payer['file'])
+        self.assertEqual((whole['first_line'], len(whole['lines']), whole['truncated_before']), (1, 30, False))
+        # The result's line number points at the same line in the whole file.
+        self.assertEqual(whole['lines'][payer['start_line'] + payer['hits'][0] - whole['first_line']], payer['lines'][payer['hits'][0]])
+        service = next(item for item in result['results'] if item['source'] == 'IncomingJobDistProcess')
+        self.assertNotIn('hunter2', '\n'.join(self.store.search_log(service['file'])['lines']))  # masked like search
+        for outside in (self.root / 'folder_profiles.json', self.root / 'ERRORLOG' / 'IncomingJobDistProcess_old.log', self.root / 'nope.log', 'relative.log'):
+            if isinstance(outside, Path) and outside.suffix == '.log' and 'old' in outside.name:
+                outside.write_text('secret\n', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                self.store.search_log(str(outside))
+        # A large file shows its newest part with line numbers that still match.
+        original = log_search.FULL_VIEW_BYTES
+        try:
+            log_search.FULL_VIEW_BYTES = 40
+            cut = self.store.search_log(payer['file'])
+            self.assertTrue(cut['truncated_before'])
+            self.assertEqual(cut['lines'][-1], 'line 29')
+            self.assertEqual(cut['first_line'] + len(cut['lines']) - 1, 30)
+        finally:
+            log_search.FULL_VIEW_BYTES = original
+
     def test_finds_matches_in_every_kind_of_log_and_links_the_payer(self):
         result = self.store.search('abc123')
         self.assertEqual(result['total'], 2)

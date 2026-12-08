@@ -68,14 +68,22 @@ class WatchStore:
                 entries=payload.get('contacts')
                 if not application or len(application)>120:
                     raise ValueError('Enter an application name (up to 120 characters).')
-                fields=('country','code','payer','phone','email','notes')
+                fields=('country','code','main','payer','distribution','phone','email','notes')
                 if not isinstance(entries,list) or len(entries)>200:
                     raise ValueError('Use up to 200 contacts per application.')
                 for entry in entries:
                     if not isinstance(entry,dict) or any(not isinstance(entry.get(field,''),str) or len(entry.get(field,''))>10000 for field in fields):
                         raise ValueError('Contact fields must be text (up to 10,000 characters).')
+                    # Py codes, each with its own partner distribution.
+                    codes=entry.get('codes',[])
+                    if not isinstance(codes,list) or len(codes)>2000 or any(
+                            not isinstance(item,dict) or not isinstance(item.get('code'),str) or not 0<len(item['code'].strip())<=40
+                            or not isinstance(item.get('distribution',''),str) or len(item.get('distribution',''))>60 for item in codes):
+                        raise ValueError('Each Py code must be 1 to 40 characters with a partner distribution of up to 60.')
                 key=next((name for name in data if name.casefold()==application.casefold()),application)
-                data[key]=[{field:entry.get(field,'') for field in fields} for entry in entries]
+                data[key]=[{**{field:entry.get(field,'') for field in fields},
+                            **({'codes':[{'code':item['code'].strip(),'distribution':item.get('distribution','')} for item in entry['codes']]}
+                               if 'codes' in entry else {})} for entry in entries]
                 write_json(path,data)
             return {'applications':data}
 
@@ -202,3 +210,7 @@ class WatchStore:
     def search(self, query, start='', end=''):
         from log_search import search_all_logs
         return search_all_logs(self, query, start, end)
+
+    def search_log(self, file):
+        from log_search import read_search_file
+        return read_search_file(self, file)
