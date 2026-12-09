@@ -20,7 +20,7 @@
   async function enter(next, transition=false) {
     user=next;window.giroWatchUser=next;
     if(!loaded) {
-      for(const source of ['/design.js?v=39','/services.js?v=34','/log-library.js?v=6']) await new Promise((resolve,reject)=>{
+      for(const source of ['/design.js?v=44','/services.js?v=34','/log-library.js?v=6']) await new Promise((resolve,reject)=>{
         const script=document.createElement('script');script.src=source;
         script.onload=resolve;script.onerror=()=>{script.remove();window.showLoadFailure?.();reject(new Error('Could not load GiroWatch. Please retry.'));};document.head.append(script);
       });

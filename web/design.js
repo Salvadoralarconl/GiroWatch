@@ -58,9 +58,25 @@ async function refreshCatalog(application = selectedApplication) {
     document.title='GiroWatch · Local test mode';
   }
   profileCatalog = state.applications;
+  // Web service payers are listed after the interfaces; their settings live in the service engine.
+  try {configWebServices=(await api('/api/services')).services.filter(item=>item.category==='webservices').sort((a,b)=>a.name.localeCompare(b.name));}
+  catch {configWebServices=[];}
   // The top-bar dropdown chooses the configuration area; payer apps are picked from the profile list.
-  selectedApplication = profileCatalog.find(item => item.name === application)?.name || profileCatalog[0]?.name || '';
+  selectedApplication = profileCatalog.find(item => item.name === application)?.name
+    || (application.startsWith(WEB_SERVICE_KEY)&&configWebServices.some(item=>WEB_SERVICE_KEY+item.id===application)?application:'')
+    || profileCatalog[0]?.name || '';
   await renderFolders();
+}
+// A web service is selected as "ws:<service id>"; its rules and folder are read from and saved to its service profile.
+const WEB_SERVICE_KEY='ws:';
+let configWebServices=[],webServiceProfile=null;
+const selectedWebServiceId=()=>selectedApplication.startsWith(WEB_SERVICE_KEY)?selectedApplication.slice(WEB_SERVICE_KEY.length):null;
+function showFolderMode(webService) {
+  // Web service logs are one user-YYYY-MM-DD.log per day in the partner folder; there are no weekday subfolders.
+  $('#folder-recursive').disabled=webService;if(webService)$('#folder-recursive').checked=false;
+  $('.folder-note').textContent=webService?'Uses the partner folder’s user-YYYY-MM-DD.log, one file per day.':'Uses the latest YYYYMMDD.log across the weekday folders.';
+  $('#check-folder').hidden=webService;
+  $('#save-folder').textContent=webService?'Save web service folder':'Save folder profile';
 }
 
 // The same error-row editor is used in the saved profile and the creation popup.
@@ -118,6 +134,22 @@ async function loadSelectedProfile() {
   card.querySelectorAll('input,textarea,select,.configuration-save,.add-example').forEach(field => field.disabled = true);
   if (!application) { badge.textContent = 'Create a profile with +'; return; }
   badge.textContent = 'Loading…';
+  const serviceId=selectedWebServiceId();
+  showFolderMode(!!serviceId);
+  if(serviceId) {
+    try {
+      const {profile}=await api(`/api/service?${new URLSearchParams({id:serviceId})}`);
+      if (request !== profileRequest) return;
+      webServiceProfile=profile;
+      const key=`${application}\n${section}`;
+      fillEditor(section,drafts.get(key)||(section==='errors'?{rules:profile.rules}:{path:profile.root,recursive:false}));
+      showFolderMode(true);
+      card.querySelectorAll('input,textarea,select,.configuration-save,.add-example').forEach(field=>field.disabled=false);
+      $('#folder-recursive').disabled=true;
+      badge.textContent=drafts.has(key)?'Unsaved changes':section==='errors'?`Web service · ${profile.rules.length} rule${profile.rules.length===1?'':'s'} · ERROR lines count as errors`:'Web service folder';
+    } catch(error) { if (request === profileRequest) { badge.textContent = 'Could not load'; notify(error.message,null,true); } }
+    return;
+  }
   try {
     const result = await api(`/api/profile?${new URLSearchParams({application,section})}`);
     if (request !== profileRequest) return;
@@ -148,7 +180,20 @@ async function renderFolders() {
     });
     list.append(button);
   }
-  if (!available.length) { const empty = document.createElement('p'); empty.className='no-profiles'; empty.textContent='No profiles yet. Use + to create one.'; list.append(empty); }
+  // Web service payers, after the interfaces and tagged, in the same list.
+  for (const service of configWebServices) {
+    const key=WEB_SERVICE_KEY+service.id;
+    const button=document.createElement('button');button.type='button';
+    button.className=`profile-folder web-service-profile${key===selectedApplication?' selected':''}`;
+    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/><path d="M3 9h18"/></svg><span><strong></strong><small></small></span>';
+    button.querySelector('strong').textContent=service.name;button.title=service.name;
+    button.querySelector('small').append(Object.assign(document.createElement('span'),{className:'payer-kind payer-kind-webservice',textContent:'Web service'}));
+    button.setAttribute('aria-pressed',String(key===selectedApplication));
+    button.addEventListener('click',()=>{selectedApplication=key;return renderFolders();});
+    list.append(button);
+  }
+  $('#folder-count').textContent = available.length+configWebServices.length;
+  if (!available.length&&!configWebServices.length) { const empty = document.createElement('p'); empty.className='no-profiles'; empty.textContent='No profiles yet. Use + to create one.'; list.append(empty); }
   await loadSelectedProfile();
 }
 function showPage() {
@@ -199,6 +244,19 @@ window.addEventListener('beforeunload',event => { if(drafts.size) { event.preven
 async function saveCurrent() {
   const application=selectedApplication, section=selectedSection;
   const button=$(`#${section}-settings .configuration-save`); button.disabled=true;
+  if(selectedWebServiceId()&&webServiceProfile) {
+    try {
+      const edited=readEditor(),profile={...webServiceProfile};
+      if(section==='errors') {
+        // Keep settings this editor does not show (such as a threshold) on rules that are still there.
+        const before=new Map((webServiceProfile.rules||[]).map(rule=>[rule.match,rule]));
+        profile.rules=edited.rules.map(rule=>({...(before.get(rule.match)||{}),...rule}));
+      } else profile.root=edited.path;
+      await api('/api/service-profile',{action:'save',profile});
+      drafts.delete(`${application}\n${section}`);await refreshCatalog(application);notify(`${profile.name} saved.`);
+    } catch(error){notify(error.message,null,true);} finally{button.disabled=false;}
+    return;
+  }
   try {
     const result=await api('/api/configure',{action:'save',section,application,profile:readEditor()});
     drafts.delete(`${application}\n${section}`); await refreshCatalog(result.application); notify('Profile saved.');
@@ -277,7 +335,8 @@ $('#order-search-from').value=searchTodayValue;
 $('#order-search-to').value=searchTodayValue;
 $('#search-date-filter').classList.add('has-dates');
 const payerLabels={main_payer:'Main Payer',py_code:'Py Code',destin_country:'Destin Country',currency:'Currency',delivery:'Delivery',name:'Name',order_distribution:'Order Distribution',interface_name:'Interface Name',interface_type:'Interface Type',partner_name:'Partner Name',partner_distribution:'Partner Distribution',phone:'Phone Number',email:'Email'};
-function payerTitle(payer) {return [payer.main_payer,payer.py_code].filter(Boolean).join(' · ')||payer.name||'Payer';}
+// A payer from Contacts or a payer's own log carries its own title (payer name, or the log's name).
+function payerTitle(payer) {return payer.title||[payer.main_payer,payer.py_code].filter(Boolean).join(' · ')||payer.name||'Payer';}
 function payerDetails(payer) {
   const list=document.createElement('dl');list.className='error-info-details payer-details';
   for(const [field,label] of Object.entries(payerLabels)) {
@@ -292,6 +351,17 @@ function searchRegex() {
   const query=activeSearch?.query||'';
   return query?new RegExp(`(?<![A-Za-z0-9])${query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?![A-Za-z0-9])`,'gi'):null;
 }
+// The order a result matched, read from its line: agent code, order number and version (C00, C01…).
+function resultOrder(item) {
+  const pattern=searchRegex();if(!pattern)return null;
+  for(const index of item.hits) {
+    pattern.lastIndex=0;const found=pattern.exec(item.lines[index]);
+    const parts=found&&found[0].match(/^(?:2000)?(\d{7})-?(\d{6})(C\d{2})?$/i);
+    if(parts)return {agent:parts[1].replace(/^0+(?=\d)/,''),number:parts[2],version:(parts[3]||'').toUpperCase()};
+  }
+  return null;
+}
+const orderLabel=order=>order?`Agent ${order.agent} · Order ${order.number}${order.version?` · ${order.version}`:''}`:'';
 function appendHighlighted(node,text,query) {
   if(query instanceof RegExp) {
     let at=0;query.lastIndex=0;
@@ -336,7 +406,7 @@ function renderSearchResult(item) {
   const app=document.createElement('div');app.className='search-app';
   const name=document.createElement('strong');
   name.textContent=item.payers.length?payerTitle(item.payers[0])+(item.payers.length>1?` +${item.payers.length-1}`:''):'Payer not identified';
-  const meta=document.createElement('small');meta.textContent=`${item.source} · ${item.label}\n${item.filename} · line ${item.start_line+item.hits[0]}${activeSearch?.order?`\nAgent ${activeSearch.order.agent} · Order ${activeSearch.order.number}`:''}`;
+  const meta=document.createElement('small');meta.textContent=`${item.source} · ${item.label}\n${item.filename} · line ${item.start_line+item.hits[0]}${resultOrder(item)?`\n${orderLabel(resultOrder(item))}`:''}`;
   app.append(name,meta);
   const lines=document.createElement('div');lines.className='search-log-lines';
   item.hits.slice(0,3).forEach(index=>{
@@ -356,16 +426,21 @@ function renderSearchResult(item) {
   status.append(kind,info);
   card.append(app,lines,status);return card;
 }
+// What the search box looks for: one order (2000 + agent + order number + version; the default),
+// an order number from any agent, or every order from an agent.
+const SEARCH_MODE_HINTS={order:'Order: 20000505003011195C00, 0505003011195C00 or agent and order number (505003 011195)',
+  number:'Order number (up to 6 digits), from any agent, e.g. 011195',agent:'Agent number (up to 7 digits), all of its orders, e.g. 505003'};
+$('#order-search-mode').addEventListener('change',()=>{$('#order-search-query').placeholder=SEARCH_MODE_HINTS[$('#order-search-mode').value];$('#order-search-query').focus();});
 async function searchLogs() {
-  const query=$('#order-search-query').value.trim();
-  if(query.length<3) {notify('Type at least 3 characters to search.',null,true);return;}
+  const query=$('#order-search-query').value.trim(),mode=$('#order-search-mode').value||'order';
+  if(!query) {notify({order:'Type an order to search for.',number:'Type an order number to search for.',agent:'Type an agent number to search for.'}[mode],null,true);return;}
   const request=++searchRequest;
-  activeSearch={query,start:$('#order-search-from').value,end:$('#order-search-to').value};
+  activeSearch={query,mode,start:$('#order-search-from').value,end:$('#order-search-to').value};
   $('#order-search-results').replaceChildren();$('#search-payers').replaceChildren();
   $('#order-search-status').textContent=`Searching every log for “${query}”…`;
   $('#search-progress').hidden=false;$('.search-screen').setAttribute('aria-busy','true');
   try {
-    const result=await api(`/api/search?${new URLSearchParams({q:query,start:activeSearch.start,end:activeSearch.end})}`);
+    const result=await api(`/api/search?${new URLSearchParams({q:query,mode,start:activeSearch.start,end:activeSearch.end})}`);
     if(request!==searchRequest)return;
     activeSearch.pattern=result.pattern;activeSearch.order=result.order;
     renderPayerSummary(result.payers);
@@ -677,9 +752,11 @@ let latestPayerApps=[];
 
 // ---- Web service payers: drawn in the Payers list with exactly the interface row markup -------
 // Their data comes from the service engine (services.js, category "webservices"); this redraws only their rows.
-function appendWebServiceRows(list=document.getElementById('monitoring-applications')) {
+// They also go in the Logs Monitored sidebar, below the interfaces, with the same mini row.
+function appendWebServiceRows(list=document.getElementById('monitoring-applications'),miniList=document.getElementById('sidebar-monitoring-applications')) {
   if(!list)return;
   list.querySelectorAll('.webservice-row').forEach(row=>row.remove());
+  miniList?.querySelectorAll('.webservice-mini-row').forEach(row=>row.remove());
   const data=typeof servicesData!=='undefined'?servicesData:null;
   const services=(data?.services||[]).filter(item=>item.category==='webservices')
     .sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'}));
@@ -708,6 +785,18 @@ function appendWebServiceRows(list=document.getElementById('monitoring-applicati
     row.addEventListener('click',event=>{if(!event.target.closest('button'))openServiceDetails(service.id);});
     row.addEventListener('keydown',event=>{if(event.target===row&&['Enter',' '].includes(event.key)){event.preventDefault();openServiceDetails(service.id);}});
     list.append(row);
+    if(miniList) {
+      const mini=document.createElement('div');mini.className='application-row webservice-mini-row';
+      mini.classList.toggle('application-scanning',scanning);mini.setAttribute('aria-label',row.getAttribute('aria-label'));mini.title=service.name;
+      const miniName=document.createElement('span');miniName.textContent=service.name;
+      const miniControls=document.createElement('span');miniControls.className='mini-application-controls';
+      const miniActions=document.createElement('button');miniActions.type='button';miniActions.className='mini-actions-button';
+      miniActions.setAttribute('aria-label',`Actions for ${service.name} in Logs Monitored`);miniActions.setAttribute('aria-expanded','false');
+      miniActions.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>';
+      miniActions.addEventListener('click',()=>openServiceActions(miniActions,service));
+      miniControls.append(miniActions,dot.cloneNode(true));
+      mini.append(miniName,miniControls);miniList.append(mini);
+    }
   }
 }
 
@@ -930,7 +1019,7 @@ async function refreshMonitoring() {
       const miniName=name.cloneNode(true);miniName.querySelector('.payer-kind')?.remove();mini.append(miniName,miniControls);
       miniList.append(mini);
     }
-    appendWebServiceRows(list);
+    appendWebServiceRows(list,miniList);
     if(!result.applications.length&&!list.children.length) {const empty=document.createElement('p');empty.textContent='No configured applications.';list.append(empty);miniList.append(empty.cloneNode(true));}
     $('#monitoring-update').textContent=result.error?result.error:result.scanning?'Scanning…':result.last_scan?`Last scan ${new Date(result.last_scan).toLocaleTimeString()}`:'No scans yet';
     const wasScanning=monitoringBusy||monitoringManual;
@@ -1213,7 +1302,7 @@ function openSearchResult(item) {
   const log=$('#home-error-context');log.replaceChildren('Loading the full log…');
   const info=$('#home-error-info');info.replaceChildren();
   const overview=document.createElement('dl');overview.className='error-info-details';
-  for(const [label,value] of Object.entries({Search:activeSearch?.query,...(activeSearch?.order?{Agent:activeSearch.order.agent,Order:activeSearch.order.number}:{}),Log:`${item.source} (${item.label})`,File:item.file,Line:first,When:shortTime(item.time)||`File modified ${shortTime(item.modified)}`})) {
+  for(const [label,value] of Object.entries({Search:activeSearch?.query,...((order=>order?{Agent:order.agent,Order:order.number,Version:order.version||'—'}:{})(resultOrder(item))),Log:`${item.source} (${item.label})`,File:item.file,Line:first,When:shortTime(item.time)||`File modified ${shortTime(item.modified)}`})) {
     const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=label;detail.textContent=value||'—';overview.append(term,detail);
   }
   const heading=document.createElement('h3');heading.textContent='Overview';info.append(heading,overview);
@@ -1412,8 +1501,10 @@ if(homeVisible())refreshHome();
 // Contact records are separate from monitoring and configuration profiles.
 let contactRecords={},contactApplication='',contactDirty=false,contactSaving=false;
 const contactDrafts=new Map();
+// Interfaces are always listed; a web service is listed once it has contacts (or is being added).
+let contactWebServices=[];
 function contactNames() {
-  return [...new Set([...profileCatalog.map(item=>item.name),...Object.keys(contactRecords)])].sort((a,b)=>a.localeCompare(b));
+  return [...new Set([...profileCatalog.map(item=>item.name),...Object.keys(contactRecords),...contactDrafts.keys()])].sort((a,b)=>a.localeCompare(b));
 }
 function renderContactApps() {
   const list=$('#contacts-app-list'),query=$('#contacts-app-search').value.toLowerCase();list.replaceChildren();
@@ -1536,7 +1627,8 @@ function renderContacts() {
   });
 }
 async function loadContacts() {
-  try {const [result,state]=await Promise.all([api('/api/contacts'),api('/api/state')]);contactRecords=result.applications;profileCatalog=state.applications;if(!contactApplication)contactApplication=contactNames()[0]||'';renderContactApps();renderContacts();}
+  try {const [result,state,services]=await Promise.all([api('/api/contacts'),api('/api/state'),api('/api/services').catch(()=>({services:[]}))]);contactRecords=result.applications;profileCatalog=state.applications;
+    contactWebServices=services.services.filter(item=>item.category==='webservices').map(item=>item.name);if(!contactApplication)contactApplication=contactNames()[0]||'';renderContactApps();renderContacts();}
   catch(error){notify(error.message,null,true);}
 }
 $('#contacts-app-search').addEventListener('input',renderContactApps);
@@ -1548,7 +1640,15 @@ $('#contacts-save').addEventListener('click',async()=>{
     contactDirty=contactDrafts.size>0;$('#contacts-save-state').textContent=contactDrafts.has(name)?'Unsaved changes':'Contacts saved';renderContactApps();
   } catch(error){notify(error.message,null,true);}finally{contactSaving=false;$('#contacts-save').disabled=!contactApplication;}
 });
-$('#contacts-new-app').addEventListener('click',()=>{$('#contacts-create-name').value='';$('#contacts-create').showModal();});
+// Add application offers the web service payers that do not have a contacts page yet.
+$('#contacts-new-app').addEventListener('click',()=>{
+  const listed=new Set(contactNames().map(name=>name.toLowerCase()));
+  const choices=contactWebServices.filter(name=>!listed.has(name.toLowerCase())).sort((a,b)=>a.localeCompare(b));
+  const select=$('#contacts-create-name');select.replaceChildren(...choices.map(name=>new Option(name,name)));
+  select.disabled=!choices.length;$('#contacts-create-empty').hidden=!!choices.length;
+  $('#contacts-create-form .configuration-save').disabled=!choices.length;
+  $('#contacts-create').showModal();
+});
 $('#contacts-create-close').addEventListener('click',()=>$('#contacts-create').close());
 $('#contacts-create-form').addEventListener('submit',event=>{
   event.preventDefault();const name=$('#contacts-create-name').value.trim();if(!name)return;

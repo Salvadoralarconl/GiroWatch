@@ -94,7 +94,8 @@ def make_handler(store, accounts=None):
                     return self.send(200, store.log_library.view(query.get('id', [''])[0]))
                 if path == '/api/search':
                     query = parse_qs(urlparse(self.path).query)
-                    return self.send(200, store.search(query.get('q', [''])[0], query.get('start', [''])[0], query.get('end', [''])[0]))
+                    return self.send(200, store.search(query.get('q', [''])[0], query.get('start', [''])[0], query.get('end', [''])[0],
+                                                       query.get('mode', ['text'])[0]))
                 if path == '/api/search-log':
                     query = parse_qs(urlparse(self.path).query)
                     return self.send(200, store.search_log(query.get('file', [''])[0]))

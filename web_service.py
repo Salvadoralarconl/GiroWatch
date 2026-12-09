@@ -207,9 +207,9 @@ class WatchStore:
         from payers import PayerDirectory
         return PayerDirectory(self.root).handle(payload)
 
-    def search(self, query, start='', end=''):
+    def search(self, query, start='', end='', mode='text'):
         from log_search import search_all_logs
-        return search_all_logs(self, query, start, end)
+        return search_all_logs(self, query, start, end, mode)
 
     def search_log(self, file):
         from log_search import read_search_file

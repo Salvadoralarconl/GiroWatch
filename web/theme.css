@@ -580,3 +580,14 @@ input:focus-visible,textarea:focus-visible,select:focus-visible { outline:calc(2
 .payer-finder-hint span { opacity:.6; }
 /* The Search page box keeps its rounded corners when focused, like the payer finder. */
 .topbar .order-search-form input:is(:focus,:focus-visible) { border-radius:var(--radius-control); }
+/* Contacts: a wider Applications list (web service names are long), and the search box close to its title. */
+.contacts-layout { grid-template-columns:calc(320 * var(--redesign-unit)) minmax(0,1fr); }
+.contacts-apps { gap:calc(8 * var(--redesign-unit)); }
+.contacts-apps .contacts-app-heading { margin:0; }
+.contacts-apps .contacts-app-heading h2 { margin:0; }
+#contacts-app-list { margin-top:calc(6 * var(--redesign-unit)); }
+@media (max-width:1100px) { .contacts-layout { grid-template-columns:calc(250 * var(--redesign-unit)) minmax(0,1fr); } }
+@media (max-width:750px) { .contacts-layout { grid-template-columns:1fr; } }
+/* Web service payers in the Payers configuration list: long names wrap, the tag sits under the name. */
+.web-service-profile strong { overflow-wrap:anywhere; }
+.web-service-profile small .payer-kind { margin-right:0; }

@@ -68,17 +68,39 @@ class OrderNumberQueryTests(unittest.TestCase):
     def test_every_way_of_typing_an_order_finds_every_written_form(self):
         from log_search import query_pattern
         for typed in ('20000505003011195C00', '0505003011195C00', '505003 011195', '505003-011195', '505003/11195', '20000505003011195c00'):
-            pattern, source, order = query_pattern(typed)
-            self.assertEqual(order, {'agent': '505003', 'number': '011195'}, typed)
+            pattern, source, order = query_pattern(typed, 'order')
+            self.assertEqual((order['agent'], order['number']), ('505003', '011195'), typed)
             self.assertTrue(all(pattern.search(line) for line in self.WRITTEN), typed)
             # A different order, or the same digits inside a longer number, is not a match.
             for other in ('20000505003011196C00', '20000505003011195C001', 'X0505003011195C00', '120000505003011195C00'):
                 self.assertIsNone(pattern.search(other), (typed, other))
 
-    def test_ordinary_text_is_still_plain_text(self):
+    def test_a_typed_version_finds_only_that_version(self):
         from log_search import query_pattern
-        for typed in ('12/08', 'ORDER PENDING', '8130', '2026-12-09'):
-            self.assertIsNone(query_pattern(typed)[2], typed)
+        exact = query_pattern('20000722400021060C01', 'order')[0]
+        self.assertTrue(exact.search('order 20000722400021060C01 sent') and exact.search('payment to order: 0722400021060C01'))
+        self.assertIsNone(exact.search('order 20000722400021060C00 sent'))
+        every = query_pattern('722400 021060', 'order')[0]
+        self.assertTrue(every.search('20000722400021060C00') and every.search('20000722400021060C01'))
+
+    def test_order_number_and_agent_number_modes(self):
+        from log_search import query_pattern
+        number, _, parts = query_pattern('11195', 'number')
+        self.assertEqual(parts, {'number': '011195'})
+        self.assertTrue(number.search('20000505003011195C00') and number.search('order: 0999999011195C01'))
+        self.assertIsNone(number.search('20000505003011196C00'))
+        agent, _, parts = query_pattern('505003', 'agent')
+        self.assertEqual(parts, {'agent': '505003'})
+        self.assertTrue(agent.search('20000505003011195C00') and agent.search('20000505003-000001C02'))
+        self.assertIsNone(agent.search('20000505004011195C00'))
+        for mode, typed in (('number', '1234567'), ('agent', '12345678'), ('agent', 'abc'), ('order', 'ORDER PENDING')):
+            with self.assertRaises(ValueError):
+                query_pattern(typed, mode)
+
+    def test_text_mode_is_plain_text(self):
+        from log_search import query_pattern
+        for typed in ('12/08', 'ORDER PENDING', '8130', '2026-12-09', '20000505003011195C00'):
+            self.assertIsNone(query_pattern(typed, 'text')[2], typed)
 
 
 class SearchAllLogsTests(unittest.TestCase):
@@ -115,6 +137,20 @@ class SearchAllLogsTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_payer_comes_from_contacts_then_the_payers_own_log(self):
+        self.store.payers({'action': 'clear'})
+        contacts = self.root / 'web_data' / 'contacts.json'
+        contacts.write_text(json.dumps({'Uniteller': [{'payer': 'BANCO UNO', 'main': '0012200', 'country': 'Guatemala',
+                                                       'codes': [{'code': '12203', 'distribution': 'Web Service'}]}]}))
+        by_source = {item['source']: item for item in self.store.search('abc123')['results']}
+        payer = by_source['UNITELLER']['payers'][0]
+        self.assertEqual((payer['title'], payer['main_payer'], payer['py_code'], payer['partner_distribution']),
+                         ('BANCO UNO', '0012200', '12203', 'Web Service'))
+        self.assertEqual(by_source['IncomingJobDistProcess']['payers'], [])  # Operations logs are not a payer's
+        contacts.write_text('{}')
+        payer = {item['source']: item for item in self.store.search('abc123')['results']}['UNITELLER']['payers'][0]
+        self.assertEqual(payer['title'], 'UNITELLER')
 
     def test_full_log_view_opens_only_searched_files_and_keeps_line_numbers(self):
         import log_search

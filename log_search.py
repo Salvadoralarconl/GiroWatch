@@ -29,7 +29,8 @@ LIST_SECONDS = 20
 SEARCH_SECONDS = 90
 CHUNK = 1024 * 1024
 NAME_DATE = re.compile(r'(?<!\d)(20\d{2})[-_.]?([01]\d)[-_.]?([0-3]\d)(?!\d)')
-CATEGORY_LABELS = {'operations': 'Operations', 'customers': 'Agents', 'agencies': 'Agencies', 'systems': 'Systems'}
+CATEGORY_LABELS = {'operations': 'Operations', 'customers': 'Agents', 'agencies': 'Agencies', 'systems': 'Systems',
+                   'webservices': 'Web service'}
 
 
 def date_range(start, end):
@@ -80,7 +81,8 @@ def collect_sources(store):
             sources.append({'name': profile['name'], 'kind': 'service', 'label': label, 'application': profile['name'],
                             'folder': profile['root'] if any_folder else str(Path(profile['root']) / rule['folder']),
                             'recursive': any_folder or profile.get('recursive', False),
-                            'patterns': [pattern], 'exclude': profile.get('exclude', []), 'redact': True})
+                            'patterns': [pattern], 'exclude': profile.get('exclude', []), 'redact': True,
+                            'category': profile.get('category')})
     library = store.log_library.library()
     categories = {item['id']: item['name'] for item in library.get('categories', [])}
     for item in library.get('logs', []):
@@ -270,30 +272,73 @@ def read_search_file(store, file):
             'lines': [line[:4000] for line in text], 'truncated_before': start > 0}
 
 
-# Girosol order numbers: 2000 + agent code (7 digits) + order number (6 digits) + C00, e.g. 20000505003011195C00.
-# Some logs drop the 2000 (0505003011195C00) or put a hyphen between agent and order (20000383601-011913C00).
-ORDER_WRITTEN = re.compile(r'^(?:2000)?(\d{7})-?(\d{6})(?:C\d{2})?$', re.I)
+# Girosol orders: 2000 + agent code (7 digits) + order number (6 digits) + version (C00, C01 for a re-issue...),
+# e.g. 20000505003011195C00. Some logs drop the 2000 (0505003011195C00) or put a hyphen between agent and order
+# (20000383601-011913C00); every pattern below accepts all of those written forms.
+ORDER_WRITTEN = re.compile(r'^(?:2000)?(\d{7})-?(\d{6})(C\d{2})?$', re.I)
 # Or just the agent and order number: "505003 011195", "505003-011195", "505003/11195".
-ORDER_PAIR = re.compile(r'^(\d{5,7})\s*[-/ ]\s*(\d{4,6})$')
+ORDER_PAIR = re.compile(r'^(\d{1,7})\s*[-/ ]\s*(\d{1,6})$')
+MODES = ('text', 'order', 'number', 'agent')
+EDGE_BEFORE, EDGE_AFTER = r'(?<![A-Za-z0-9])', r'(?![A-Za-z0-9])'
 
 
-def query_pattern(query):
-    """The search pattern for a query, and the order it names when it is an order number (else None)."""
-    match = ORDER_WRITTEN.match(query) or ORDER_PAIR.match(query)
-    if match:
+def order_source(agent, number, version=None):
+    """Every written form of the orders matching these parts (a part of None matches any digits)."""
+    return (EDGE_BEFORE + r'(?:2000)?' + (agent or r'\d{7}') + r'-?' + (number or r'\d{6}')
+            + (re.escape(version.upper()) if version else r'(?:C\d{2})?') + EDGE_AFTER)
+
+
+def query_pattern(query, mode='text'):
+    """The search pattern for a query in a search mode, and the order parts it names (else None).
+    text: the typed text as is. order: one order, every version unless one is typed (…C01).
+    number: that order number from any agent. agent: every order from that agent."""
+    if mode not in MODES:
+        raise ValueError('Choose Any text, Order, Order number or Agent number.')
+    if mode == 'order':
+        match = ORDER_WRITTEN.match(query) or ORDER_PAIR.match(query)
+        if not match:
+            raise ValueError('Type an order as 20000505003011195C00, 0505003011195C00 or agent and order number (505003 011195).')
         agent, number = match[1].zfill(7), match[2].zfill(6)
-        source = r'(?<![A-Za-z0-9])(?:2000)?' + agent + r'-?' + number + r'(?:C\d{2})?(?![A-Za-z0-9])'
-        return re.compile(source, re.I), source, {'agent': agent.lstrip('0') or '0', 'number': number}
-    source = r'(?<![A-Za-z0-9])' + re.escape(query) + r'(?![A-Za-z0-9])'
+        version = match[3].upper() if match.re is ORDER_WRITTEN and match[3] else None
+        source = order_source(agent, number, version)
+        return re.compile(source, re.I), source, {'agent': agent.lstrip('0') or '0', 'number': number, 'version': version}
+    if mode in ('number', 'agent'):
+        digits = query.replace(' ', '')
+        size = 6 if mode == 'number' else 7
+        if not digits.isdigit() or len(digits) > size:
+            raise ValueError(f'Type the {"order number (up to 6 digits)" if mode == "number" else "agent number (up to 7 digits)"}.')
+        part = digits.zfill(size)
+        source = order_source(part, None) if mode == 'agent' else order_source(None, part)
+        parts = {'agent': part.lstrip('0') or '0'} if mode == 'agent' else {'number': part}
+        return re.compile(source, re.I), source, parts
+    source = EDGE_BEFORE + re.escape(query) + EDGE_AFTER
     return re.compile(source, re.I), source, None
 
 
-def search_all_logs(store, query, start='', end=''):
+def contact_payer(application, record):
+    """A payer from a Contacts entry, in the Payer list's fields, for logs the Payer list does not cover."""
+    codes = record.get('codes')
+    if not isinstance(codes, list):
+        codes = [{'code': code, 'distribution': record.get('distribution', '')}
+                 for code in re.split(r'[\s,;]+', record.get('code', '')) if code]
+    distributions = list(dict.fromkeys(item.get('distribution', '') for item in codes if item.get('distribution')))
+    return {'title': (record.get('payer') or '').strip() or application,
+            'name': (record.get('payer') or '').strip(), 'main_payer': (record.get('main') or '').strip(),
+            'py_code': ', '.join(item['code'] for item in codes),
+            'destin_country': (record.get('country') or '').strip(), 'interface_name': application,
+            'partner_distribution': ', '.join(distributions),
+            'phone': (record.get('phone') or '').strip(), 'email': (record.get('email') or '').strip(),
+            'reason': f'Contacts for {application}'}
+
+
+def search_all_logs(store, query, start='', end='', mode='text'):
     query = str(query or '').strip()
-    if len(query) < 3 or len(query) > 120:
+    mode = mode or 'text'
+    # Order and agent numbers can be short (a 1-digit agent is valid); text needs 3 characters.
+    if not query or len(query) > 120 or (mode == 'text' and len(query) < 3):
         raise ValueError('Type 3 to 120 characters to search.')
     first, last = date_range(start, end)
-    pattern, pattern_source, order = query_pattern(query)
+    pattern, pattern_source, order = query_pattern(query, mode)
     began = time.monotonic()
     warnings = []
     sources = collect_sources(store)
@@ -341,6 +386,12 @@ def search_all_logs(store, query, start='', end=''):
             application = source['application'] if source['kind'] == 'payer' else ''
             payers = matcher.match(application, block['lines'])
             app_contacts = next((value for name, value in contacts.items() if norm(name) == norm(source['application'])), [])
+            # Not in the Payer list: the payer saved for this log in Contacts, or, for a payer's own log
+            # (an interface or a web service), the log itself.
+            if not payers and (source['kind'] == 'payer' or source.get('category') == 'webservices'):
+                payers = [contact_payer(source['application'], record) for record in app_contacts] or [
+                    {'title': source['application'], 'interface_name': source['application'],
+                     'reason': "This is the payer's own log; add its details in Contacts"}]
             results.append({
                 'id': hashlib.sha256(f'{path}:{block["start_line"]}'.encode()).hexdigest()[:16],
                 'source': source['name'], 'kind': source['kind'], 'label': source['label'],
@@ -353,13 +404,13 @@ def search_all_logs(store, query, start='', end=''):
     summary = {}
     for item in results:
         for payer in item['payers']:
-            key = norm(payer.get('py_code')) or norm(payer.get('main_payer'))
+            key = norm(payer.get('py_code')) or norm(payer.get('main_payer')) or norm(payer.get('title'))
             entry = summary.setdefault(key, {**{k: v for k, v in payer.items() if k != 'reason'}, 'matches': 0, 'reasons': []})
             entry['matches'] += 1
             if payer['reason'] not in entry['reasons']:
                 entry['reasons'].append(payer['reason'])
     # pattern lets the page highlight every written form of an order number, not just what was typed.
-    return {'query': query, 'pattern': pattern_source, 'order': order, 'start': first.isoformat(), 'end': last.isoformat(),
+    return {'query': query, 'mode': mode, 'pattern': pattern_source, 'order': order, 'start': first.isoformat(), 'end': last.isoformat(),
             'files_searched': len(found), 'sources': len(sources), 'total': total,
             'results': results[:MAX_RESULTS], 'truncated': total > MAX_RESULTS,
             'payers': sorted(summary.values(), key=lambda item: -item['matches']),

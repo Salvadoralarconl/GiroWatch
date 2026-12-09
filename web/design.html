@@ -6,15 +6,15 @@
   <meta name="description" content="GiroWatch application monitoring, log search, and configuration.">
   <title>GiroWatch</title>
   <link rel="icon" type="image/png" href="/assets/logo.png?v=2">
-  <link rel="stylesheet" href="/design.css?v=12">
-  <link rel="stylesheet" href="/theme.css?v=29">
+  <link rel="stylesheet" href="/design.css?v=13">
+  <link rel="stylesheet" href="/theme.css?v=31">
   <link rel="stylesheet" href="/services.css?v=38">
   <link rel="stylesheet" href="/account.css?v=9">
   <link rel="stylesheet" href="/load-failure.css?v=1">
   <script src="/load-failure.js?v=1" defer></script>
   <script src="/account-animation.js" defer></script>
   <script src="/qrcode.min.js?v=1" defer></script>
-  <script src="/account.js?v=44" defer></script>
+  <script src="/account.js?v=49" defer></script>
 </head>
 <body>
   <main class="account-screen" id="account-screen" aria-label="GiroWatch sign in">
@@ -136,8 +136,8 @@
     <main class="main-panel">
       <header class="topbar">
         <div class="breadcrumb"><img id="current-icon" src="/assets/home.png" alt=""><span id="current-page">Home</span><span class="breadcrumb-divider"></span></div>
-        <div class="application-select"><select id="configuration-scope" aria-label="Configuration area"><option value="payers">Payers · Interfaces</option><option value="webservices">Payers · Web services</option><option value="payerlist">Payer list</option><option value="operations">Operations</option><option value="customers">Agents</option><option value="logs">Logs</option></select></div>
-        <form id="order-search-form" class="order-search-form" role="search"><input id="order-search-query" aria-label="Search all logs" placeholder="Search all logs: order number, payer code or any text, then press Enter" minlength="3" maxlength="120" required autocomplete="off"></form>
+        <div class="application-select"><select id="configuration-scope" aria-label="Configuration area"><option value="payers">Payers</option><option value="payerlist">Payer list</option><option value="operations">Operations</option><option value="customers">Agents</option><option value="logs">Logs</option></select></div>
+        <form id="order-search-form" class="order-search-form" role="search"><select id="order-search-mode" aria-label="Search by"><option value="order" selected>Order</option><option value="number">Order number</option><option value="agent">Agent number</option></select><input id="order-search-query" aria-label="Search all logs" placeholder="Order: 20000505003011195C00, 0505003011195C00 or agent and order number (505003 011195)" maxlength="120" required autocomplete="off"></form>
         <div id="search-progress" class="search-progress" role="progressbar" aria-label="Searching logs" hidden><span></span></div>
         <div class="search-filter-row">
           <details class="search-date-filter" id="search-date-filter">
@@ -197,7 +197,7 @@
         <div id="order-search-results"></div>
       </section>
       <section class="configuration-screen" aria-label="Configuration" hidden>
-        <div class="configuration-tabs" role="tablist" aria-label="Configuration sections"><button id="errors-tab" class="configuration-tab selected" role="tab" aria-selected="true" aria-controls="errors-settings" data-section="errors">Errors</button><button id="folders-tab" class="configuration-tab" role="tab" aria-selected="false" aria-controls="folders-settings" data-section="folders">Log Folders</button><button id="controls-tab" class="configuration-tab" role="tab" aria-selected="false" aria-controls="controls-settings" data-section="controls">Application controls</button></div>
+        <div class="configuration-tabs" role="tablist" aria-label="Configuration sections"><button id="errors-tab" class="configuration-tab selected" role="tab" aria-selected="true" aria-controls="errors-settings" data-section="errors">Errors</button><button id="folders-tab" class="configuration-tab" role="tab" aria-selected="false" aria-controls="folders-settings" data-section="folders">Log Folders</button></div>
         <div class="configuration-layout">
         <aside class="profile-folders" aria-label="Application profiles"><div class="folder-heading"><h2>Application profiles <span id="folder-count"></span></h2><button class="new-profile-button" type="button" aria-label="Create a new profile">+</button></div><div id="profile-folder-list"></div></aside>
         <div class="profile-editor">
@@ -244,7 +244,7 @@
           </section>
         </div>
       </section>
-      <dialog id="contacts-create"><form id="contacts-create-form"><header><h2>Add application</h2><button type="button" id="contacts-create-close" aria-label="Close add application">×</button></header><label>Application name<input id="contacts-create-name" maxlength="120" required placeholder="Application name" autocomplete="off"></label><button type="submit" class="configuration-save">Add application</button></form></dialog>
+      <dialog id="contacts-create"><form id="contacts-create-form"><header><h2>Add application</h2><button type="button" id="contacts-create-close" aria-label="Close add application">×</button></header><label>Web service<select id="contacts-create-name" aria-label="Web service" required></select></label><p id="contacts-create-empty" class="service-log-note" hidden>Every web service already has a contacts page.</p><button type="submit" class="configuration-save">Add application</button></form></dialog>
       </main>
 
     <aside class="logs-panel" aria-label="Logs monitored">

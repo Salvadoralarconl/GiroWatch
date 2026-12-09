@@ -866,3 +866,6 @@ select:is(:hover,:active),
 /* Same width as the other log windows (.application-log-dialog), leaving room for the side tabs. */
 #home-error-details { width:min(calc(1050px * var(--ui-scale)),calc(100vw - 150 * var(--popup-unit))); }
 @media(max-width:600px) { #home-error-details { width:calc(100vw - 100 * var(--popup-unit)); } }
+/* Add application: the web service dropdown looks like the dialog's other fields. */
+#contacts-create select { border:1px solid var(--border); border-radius:calc(6 * var(--u)); padding:calc(10 * var(--u)) calc(12 * var(--u)); font:400 calc(12 * var(--u))/1.5 Arial,sans-serif; color:var(--text); background:var(--surface); min-width:0; width:100%; }
+#contacts-create { width:min(520px,90vw); }
