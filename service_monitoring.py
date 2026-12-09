@@ -978,10 +978,8 @@ class ServiceMonitor:
             truncated_before, truncated_after = cut_before, False
         else:
             target = max((index for index, (offset, _) in enumerate(decoded) if offset <= occurrence['offset']), default=0)
-            first, last = max(0, target - lines), min(len(decoded), target + lines + 1)
-            chosen = decoded[first:last]
-            truncated_before, truncated_after = cut_before or first > 0, cut_after or last < len(decoded)
-            target -= first
+            chosen = decoded[:-1] if decoded and not decoded[-1][1] and not cut_after else decoded
+            truncated_before, truncated_after = cut_before, cut_after
         rows = [{'text': logs.redact(text)[:2000] + (' … [line shortened]' if len(text) > 2000 else ''),
                  'target': target is not None and index == target} for index, (_, text) in enumerate(chosen)]
         return {'available': True, 'file': found, 'lines': rows, 'truncated_before': truncated_before,
@@ -1009,8 +1007,10 @@ class ServiceMonitor:
             start = max(0, size - self.FULL_LOG_BYTES)
             length = size - start
         else:
-            start = max(0, occurrence['offset'] - self.CONTEXT_BYTES)
-            length = min(size, occurrence.get('end', occurrence['offset']) + self.CONTEXT_BYTES) - start
+            # A finding opens the whole file with the finding marked. Only a file over FULL_LOG_BYTES is cut,
+            # to the newest part, or around the finding when the finding is older than that part.
+            start = max(0, min(size - self.FULL_LOG_BYTES, occurrence['offset'] - self.FULL_LOG_BYTES // 2))
+            length = min(size - start, self.FULL_LOG_BYTES)
         data = logs.read_range(found, start, max(0, length))
         relative = str(Path(occurrence['file']).parent / found.name) if moved else occurrence['file']
         return relative, start, data, size, moved

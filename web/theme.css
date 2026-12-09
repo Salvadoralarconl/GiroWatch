@@ -543,3 +543,26 @@ input:focus-visible,textarea:focus-visible,select:focus-visible { outline:calc(2
 /* Search window: matching lines are marked across the line; the searched text inside them is stronger. */
 .search-context-preview mark { display:inline-block; min-width:100%; background:color-mix(in srgb,var(--monitor-amber,#f5b301) 35%,transparent); color:inherit; border-radius:2px; }
 :is(#home-error-context,.search-context-preview) mark mark { display:inline; min-width:0; background:color-mix(in srgb,var(--monitor-amber,#f5b301) 70%,transparent); }
+/* Find a payer or log (Logs top bar). The list uses the shared dropdown design. */
+/* Same look as the Search page box (.topbar .order-search-form input). */
+.sources-header-controls { flex:1; min-width:0; }
+.payer-finder-box { display:flex; flex:1; min-width:0; margin-left:calc(12 * var(--redesign-unit)); }
+#payer-finder { flex:1; min-width:0; box-sizing:border-box; border:calc(1 * var(--redesign-unit)) solid var(--border); border-radius:var(--radius-control); background:#f8f9fa; color:var(--text); height:calc(32 * var(--redesign-unit)); padding:0 calc(12 * var(--redesign-unit)); font:inherit; font-size:calc(12 * var(--redesign-unit)); }
+#payer-finder:focus-visible { outline:calc(2 * var(--redesign-unit)) solid #8da8c0; outline-offset:calc(2 * var(--redesign-unit)); }
+:root[data-theme="dark"] #payer-finder { background:#303640; color:var(--secondary); }
+.payer-finder-code { flex:none; color:var(--muted); font-size:.92em; }
+.payer-finder-menu { position:fixed; margin:0; inset:auto; max-height:min(420px,70vh); overflow:auto; }
+.payer-finder-menu .dropdown-options { max-height:none; }
+.payer-finder-menu button { display:flex; align-items:center; gap:8px; width:100%; text-align:left; border:0; background:transparent; color:inherit; cursor:pointer; }
+.payer-finder-menu button[aria-selected="true"] { background:var(--dropdown-hover); color:var(--dropdown-active-text); }
+.payer-finder-menu .payer-kind { margin-right:0; flex:none; }
+.payer-finder-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.payer-finder-menu button { justify-content:flex-start; }
+.payer-finder-name { flex:1; text-align:left; }
+/* Payer codes in the quick views. */
+.payer-codes-section h3 { margin:0 0 var(--space-2); }
+.payer-codes-main { margin:0 0 var(--space-2); color:var(--secondary); font-size:calc(12 * var(--redesign-unit)); }
+.payer-codes-list { display:flex; flex-wrap:wrap; gap:calc(6 * var(--redesign-unit)); margin:0; padding:0; list-style:none; }
+.payer-codes-list li { display:inline-flex; align-items:center; gap:calc(6 * var(--redesign-unit)); padding:calc(4 * var(--redesign-unit)) calc(10 * var(--redesign-unit)); border:1px solid var(--border); border-radius:999px; background:var(--surface); font-size:calc(11.5 * var(--redesign-unit)); }
+.payer-codes-list strong { font-family:ui-monospace,Consolas,monospace; font-weight:600; }
+.payer-codes-list span { color:var(--muted); }

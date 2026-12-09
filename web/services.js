@@ -243,7 +243,10 @@ async function loadServiceDetails(id,quiet=false) {
   const list=serviceElement('div','service-findings');
   for(const finding of findings)list.append(renderServiceFinding(service,finding));
   if(!findings.length)list.append(serviceElement('p','service-log-note',service.last_success_at?'No errors or warnings today.':'No scan has completed yet.'));
-  body.replaceChildren(facts,findingsHeading,list,sourcesHeading,table);
+  // Web service payers also show their payer codes from Contacts.
+  const codes=service.category==='webservices'&&window.payerCodesSection?await payerCodesSection(service.name):null;
+  if(serviceDetailsId!==id)return;
+  body.replaceChildren(...[facts,codes,findingsHeading,list,sourcesHeading,table].filter(Boolean));
   body.scrollTop=scroll;
 }
 function renderServiceFinding(service,finding) {
@@ -317,7 +320,7 @@ async function loadServiceLog(id,target) {
   try {
     const result=await api(`/api/service-log?${new URLSearchParams({id,finding:target.finding||'',source:target.source||''})}`);
     if(!result.available){note.textContent=result.note;return;}
-    const parts=[result.file,'Read-only',target.finding?'Context around the finding':result.truncated_before?'Newest 8 MB of a large file':'Full log'];
+    const parts=[result.file,'Read-only',target.finding?'Full log · finding highlighted':result.truncated_before?'Newest 8 MB of a large file':'Full log'];
     if(result.truncated_before)parts.push('earlier lines not shown');
     if(result.truncated_after)parts.push('later lines not shown');
     if(result.note)parts.push(result.note);

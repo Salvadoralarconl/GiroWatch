@@ -146,6 +146,12 @@ class MonitorTests(ServiceTestCase):
         self.assertEqual(profile['run_start'], 'Executing Login')
         alert = self.scan(profile)['service']['alert']
         self.assertEqual((alert['window'], alert['errors']), ('newest run', 1))
+        # View log on a finding shows the whole file with the finding's line marked.
+        finding = self.monitor.details(profile['id'])['findings'][0]
+        view = self.monitor.log_context(profile['id'], finding['id'])
+        self.assertEqual(len(view['lines']), 3)
+        self.assertEqual([index for index, row in enumerate(view['lines']) if row['target']], [1])
+        self.assertFalse(view['truncated_before'] or view['truncated_after'])
         # A quiet scan keeps the newest run's error; it is not just the latest scan.
         self.assertEqual(self.scan(profile)['service']['alert']['errors'], 1)
         # The next run without errors turns it green, while the finding stays listed for today.

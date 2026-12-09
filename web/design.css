@@ -863,3 +863,6 @@ select:is(:hover,:active),
   background-attachment:local;
 }
 :root[data-theme="dark"] #home-error-rows { --table-divider:var(--border-soft); }
+/* Same width as the other log windows (.application-log-dialog), leaving room for the side tabs. */
+#home-error-details { width:min(calc(1050px * var(--ui-scale)),calc(100vw - 150 * var(--popup-unit))); }
+@media(max-width:600px) { #home-error-details { width:calc(100vw - 100 * var(--popup-unit)); } }
