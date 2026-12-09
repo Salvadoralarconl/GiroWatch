@@ -543,8 +543,8 @@ function attachLogTools(dialog,{refresh,lead,pre:logPre,after}={}) {
   const bar=document.createElement('div');bar.className='log-tools';
   bar.innerHTML=`<label class="log-find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" placeholder="Search in this log" aria-label="Search in this log" autocomplete="off" spellcheck="false"></label>
 <span class="log-find-count" aria-live="polite"></span>
-<button type="button" class="log-tool-button" data-log-prev aria-label="Previous match" title="Previous match (Shift+Enter)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
-<button type="button" class="log-tool-button" data-log-next aria-label="Next match" title="Next match (Enter)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+<button type="button" class="log-tool-button" data-log-prev aria-label="Newer match" title="Newer match (Shift+Enter)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
+<button type="button" class="log-tool-button" data-log-next aria-label="Older match" title="Older match (Enter)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
 <button type="button" class="log-tool-button log-refresh" data-log-refresh title="Load the latest lines"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span>Refresh</span></button>`;
   if(lead)bar.prepend(lead);
   (after||dialog.querySelector('header')).after(bar);
@@ -561,7 +561,7 @@ function attachLogTools(dialog,{refresh,lead,pre:logPre,after}={}) {
   }
   function show() {
     const query=input.value.trim();
-    count.textContent=!query?'':!matches.length?'No matches':current<0?`${matches.length}${matches.length>=LOG_MATCH_LIMIT?'+':''} matches`:`${current+1} of ${matches.length}${matches.length>=LOG_MATCH_LIMIT?'+':''}`;
+    count.textContent=!query?'':!matches.length?'No matches':current<0?`${matches.length}${matches.length>=LOG_MATCH_LIMIT?'+':''} matches`:`${matches.length-current} of ${matches.length}${matches.length>=LOG_MATCH_LIMIT?'+':''}`;  // 1 is the newest match
     count.classList.toggle('log-find-empty',!!query&&!matches.length);
     prev.disabled=next.disabled=!matches.length;
     paint();
@@ -594,10 +594,11 @@ function attachLogTools(dialog,{refresh,lead,pre:logPre,after}={}) {
   }
   input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>{find();if(matches.length)go(-1);},150);});
   input.addEventListener('keydown',event=>{
-    if(event.key==='Enter'){event.preventDefault();clearTimeout(timer);if(!matches.length)find();go(event.shiftKey?-1:1);}
+    if(event.key==='Enter'){event.preventDefault();clearTimeout(timer);if(!matches.length)find();go(event.shiftKey?1:-1);}  // Enter: the next older match; Shift+Enter: newer
     else if(event.key==='Escape'&&input.value){event.preventDefault();event.stopPropagation();input.value='';find();}
   });
-  prev.addEventListener('click',()=>go(-1));next.addEventListener('click',()=>go(1));
+  // Newest first: down goes to older matches (up the log), up goes back to newer ones.
+  prev.addEventListener('click',()=>go(1));next.addEventListener('click',()=>go(-1));
   dialog.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();input.focus();input.select();}});
   // New content (open, Refresh, a different file) is searched again with the same words.
   new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(find,60);}).observe(pre,{childList:true,characterData:true,subtree:true});

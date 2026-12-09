@@ -20,7 +20,7 @@
   async function enter(next, transition=false) {
     user=next;window.giroWatchUser=next;  // Set before the main scripts load: the greeting reads it.
     if(!loaded) {
-      for(const source of ['/design.js?v=45','/services.js?v=34','/log-library.js?v=6']) await new Promise((resolve,reject)=>{
+      for(const source of ['/design.js?v=46','/services.js?v=34','/log-library.js?v=6']) await new Promise((resolve,reject)=>{
         const script=document.createElement('script');script.src=source;
         script.onload=resolve;script.onerror=()=>{script.remove();window.showLoadFailure?.();reject(new Error('Could not load GiroWatch. Please retry.'));};document.head.append(script);
       });

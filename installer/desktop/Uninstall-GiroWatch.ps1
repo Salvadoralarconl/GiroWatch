@@ -6,7 +6,7 @@ param([switch]$RemoveData)
 $programDir = Join-Path $env:LOCALAPPDATA 'Programs\GiroWatch'
 $dataDir = Join-Path $env:LOCALAPPDATA 'GiroWatch'
 
-Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
+Get-CimInstance Win32_Process -Filter "Name='GiroWatch.exe' OR Name='python.exe' OR Name='pythonw.exe'" |
     Where-Object { $_.ExecutablePath -like "$programDir\*" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 

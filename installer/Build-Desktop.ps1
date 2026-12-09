@@ -1,5 +1,6 @@
 <#
-Builds output\GiroWatch-Desktop.zip: GiroWatch for one person's PC, with this install's configuration.
+Builds output\GiroWatch-Setup.exe (and GiroWatch-Desktop.zip): GiroWatch for one person's PC, with this
+install's configuration. GiroWatch.exe is the desktop application; the installer puts it in the Start menu.
 Reads the live install without changing it.
 
 What the package carries: the Python runtime, the program, and the configuration (payer folders and error
@@ -7,7 +8,8 @@ rules, web services, Operations and Agents sources, Contacts, the Logs library, 
 S:\GIROSOL paths rewritten to the share's network name so they work on any PC.
 What it does not carry: accounts (the desktop copy has no sign-in), history and Resolved marks.
 
-Give people the zip; they extract it and run Install.cmd. No administrator rights are needed.
+Give people GiroWatch-Setup.exe: they double-click it, and GiroWatch is installed and opens. No administrator
+rights are needed. (The zip, extracted, installs the same way with Install.cmd.)
 #>
 param(
     [string]$Prefix = 'S:\GIROSOL',
@@ -43,28 +45,19 @@ New-Item -ItemType Directory "$stage\app" | Out-Null
 Get-ChildItem "$root\*.py" | Where-Object { $_.Name -notlike '*_colab*' } | Copy-Item -Destination "$stage\app"
 Copy-Tree "$root\web" "$stage\app\web"
 
-Write-Host 'Making the app icon'
-# A 256 px PNG inside an .ico file: Windows shows it for the shortcuts and the taskbar.
-Add-Type -AssemblyName System.Drawing
-$source = [Drawing.Image]::FromFile("$root\web\assets\logo.png")
-$bitmap = New-Object Drawing.Bitmap 256, 256
-$graphics = [Drawing.Graphics]::FromImage($bitmap)
-$graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-$graphics.Clear([Drawing.Color]::Transparent)
-$scale = [Math]::Min(256 / $source.Width, 256 / $source.Height)
-$width = [int]($source.Width * $scale); $height = [int]($source.Height * $scale)
-$graphics.DrawImage($source, [int]((256 - $width) / 2), [int]((256 - $height) / 2), $width, $height)
-$png = New-Object IO.MemoryStream
-$bitmap.Save($png, [Drawing.Imaging.ImageFormat]::Png)
-$graphics.Dispose(); $bitmap.Dispose(); $source.Dispose()
-$bytes = $png.ToArray()
-$icon = New-Object IO.MemoryStream
-$writer = New-Object IO.BinaryWriter $icon
-$writer.Write([UInt16]0); $writer.Write([UInt16]1); $writer.Write([UInt16]1)                  # icon file, one image
-$writer.Write([Byte]0); $writer.Write([Byte]0); $writer.Write([Byte]0); $writer.Write([Byte]0) # 256 x 256
-$writer.Write([UInt16]1); $writer.Write([UInt16]32); $writer.Write([UInt32]$bytes.Length); $writer.Write([UInt32]22)
-$writer.Write($bytes); $writer.Flush()
-[IO.File]::WriteAllBytes("$stage\app\web\assets\girowatch.ico", $icon.ToArray())
+Write-Host 'Building GiroWatch.exe'
+# The desktop application: its own window (Microsoft WebView2), tray icon, and the scanner started with it.
+# Compiled with the C# compiler that comes with Windows (.NET Framework 4.x); WebView2 files from installer\desktop\webview2.
+$webview = "$PSScriptRoot\desktop\webview2"
+$framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+& "$PSScriptRoot\desktop\Make-Icon.ps1" -Ico "$stage\girowatch.ico"
+& "$framework\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ "/out:$stage\GiroWatch.exe" "/win32icon:$stage\girowatch.ico" `
+    "/r:$webview\Microsoft.Web.WebView2.Core.dll" "/r:$webview\Microsoft.Web.WebView2.WinForms.dll" `
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$framework\WPF\WindowsBase.dll" "$PSScriptRoot\desktop\GiroWatch.cs"
+if ($LASTEXITCODE) { throw 'GiroWatch.exe did not compile.' }
+Remove-Item "$stage\girowatch.ico"
+Copy-Item "$webview\*.dll" $stage
+Copy-Item "$webview\LICENSE.txt" "$stage\WebView2-LICENSE.txt"
 
 Write-Host 'Exporting the configuration (no accounts, no history)'
 & $python "$root\docker\export_data.py" --out "$stage\data" --prefix $Prefix --mount $Share --settings-only
@@ -88,3 +81,49 @@ Write-Host 'Compressing'
 if ($LASTEXITCODE) { throw 'Compression failed.' }
 Remove-Item $stage -Recurse -Force
 Write-Host "Built $zip ($([math]::Round((Get-Item $zip).Length / 1MB)) MB)"
+
+Write-Host 'Making GiroWatch-Setup.exe'
+# IExpress (built into Windows) wraps the zip and setup.cmd into one program people double-click.
+$setup = Join-Path (Split-Path $zip) 'GiroWatch-Setup.exe'
+$work = Join-Path $env:TEMP "girowatch-iexpress-$PID"
+if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+New-Item -ItemType Directory $work | Out-Null
+Copy-Item $zip "$work\GiroWatch-Desktop.zip"
+Copy-Item "$PSScriptRoot\desktop\setup.cmd" "$work\setup.cmd"
+if (Test-Path $setup) { Remove-Item $setup -Force }
+@"
+[Version]
+Class=IEXPRESS
+SEDVersion=3
+[Options]
+PackagePurpose=InstallApp
+ShowInstallProgramWindow=1
+HideExtractAnimation=1
+UseLongFileName=1
+InsideCompressed=0
+CAB_FixedSize=0
+CAB_ResvCodeSigning=0
+RebootMode=N
+InstallPrompt=
+DisplayLicense=
+FinishMessage=
+TargetName=$setup
+FriendlyName=GiroWatch Setup
+AppLaunched=cmd /c setup.cmd
+PostInstallCmd=<None>
+AdminQuietInstCmd=
+UserQuietInstCmd=
+SourceFiles=SourceFiles
+[Strings]
+FILE0="GiroWatch-Desktop.zip"
+FILE1="setup.cmd"
+[SourceFiles]
+SourceFiles0=$work\
+[SourceFiles0]
+%FILE0%=
+%FILE1%=
+"@ | Set-Content "$work\setup.sed" -Encoding ascii
+Start-Process "$env:WINDIR\System32\iexpress.exe" -ArgumentList '/N', '/Q', "$work\setup.sed" -Wait -WindowStyle Hidden
+Remove-Item $work -Recurse -Force
+if (-not (Test-Path $setup)) { throw 'IExpress did not create GiroWatch-Setup.exe.' }
+Write-Host "Built $setup ($([math]::Round((Get-Item $setup).Length / 1MB)) MB)"

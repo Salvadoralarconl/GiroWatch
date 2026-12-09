@@ -29,10 +29,12 @@ def message(text):
 
 
 def is_girowatch(port):
-    """True when GiroWatch answers on this port; another program there does not count."""
+    """True only when this person's desktop GiroWatch (no sign-in) answers on this port. Another program,
+    or another GiroWatch such as a development or server copy with sign-in, does not count."""
     try:
         with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/account', timeout=2) as response:
-            return 'needsSetup' in json.loads(response.read().decode('utf-8'))
+            account = json.loads(response.read().decode('utf-8'))
+        return bool((account.get('user') or {}).get('local'))
     except Exception:
         return False
 
