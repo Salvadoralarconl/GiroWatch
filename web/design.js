@@ -194,8 +194,18 @@ async function renderFolders() {
   }
   $('#folder-count').textContent = available.length+configWebServices.length;
   if (!available.length&&!configWebServices.length) { const empty = document.createElement('p'); empty.className='no-profiles'; empty.textContent='No profiles yet. Use + to create one.'; list.append(empty); }
+  filterProfileList();
   await loadSelectedProfile();
 }
+// Find an application: hides the entries that do not match, without reloading the open profile.
+function filterProfileList() {
+  const query=$('#profile-search').value.trim().toLowerCase(),list=$('#profile-folder-list');
+  let shown=0;
+  for(const button of list.querySelectorAll('.profile-folder')){const match=!query||button.querySelector('strong').textContent.toLowerCase().includes(query);button.hidden=!match;shown+=match;}
+  list.querySelector('.no-profiles-match')?.remove();
+  if(query&&!shown){const empty=document.createElement('p');empty.className='no-profiles-match';empty.textContent='No application matches.';list.append(empty);}
+}
+$('#profile-search').addEventListener('input',filterProfileList);
 function showPage() {
   const requested = location.hash.slice(1);
   // Settings moved into the account pop-up; old links open it there.

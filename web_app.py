@@ -26,6 +26,17 @@ def perform_application_action(store, payload):
     return result
 
 
+def account_handler(host):
+    """Accounts with sign-in, or none at all for the desktop copy (GIROWATCH_SIGN_IN=0).
+    Without sign-in GiroWatch must listen on this PC only, so nobody else on the network can reach it."""
+    if os.environ.get('GIROWATCH_SIGN_IN', '1').strip() == '0':
+        if host not in ('127.0.0.1', 'localhost', '::1'):
+            raise SystemExit('GiroWatch without sign-in only runs on 127.0.0.1. Turn sign-in on to serve other PCs.')
+        from accounts import NoSignIn
+        return NoSignIn(DATA_ROOT)
+    return Accounts(DATA_ROOT)
+
+
 def make_handler(store, accounts=None):
     accounts = accounts or Accounts(store.root)
     # Server names people may browse to, as an explicit list so DNS rebinding stays blocked.
@@ -189,7 +200,7 @@ def main():
     else:
         store = WatchStore(DATA_ROOT)
         store.monitor.restore_settings()
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(store, Accounts(DATA_ROOT)))
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(store, account_handler(args.host)))
     if args.local_test and args.test_windows:
         store.open_simulators()
     store.monitor.start()

@@ -18,9 +18,9 @@
   const KEY=['M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z','M16.5 7.5h.01'];
   const TRASH=['M3 6h18','M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6','M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2','M10 11v6','M14 11v6'];
   async function enter(next, transition=false) {
-    user=next;window.giroWatchUser=next;
+    user=next;window.giroWatchUser=next;  // Set before the main scripts load: the greeting reads it.
     if(!loaded) {
-      for(const source of ['/design.js?v=44','/services.js?v=34','/log-library.js?v=6']) await new Promise((resolve,reject)=>{
+      for(const source of ['/design.js?v=45','/services.js?v=34','/log-library.js?v=6']) await new Promise((resolve,reject)=>{
         const script=document.createElement('script');script.src=source;
         script.onload=resolve;script.onerror=()=>{script.remove();window.showLoadFailure?.();reject(new Error('Could not load GiroWatch. Please retry.'));};document.head.append(script);
       });
@@ -32,12 +32,37 @@
       setTimeout(()=>shell.classList.remove('app-enter'),600);
     }
     $('#account-screen').hidden=true;shell.hidden=false;
+    showUser(next);
+    $('#account-profile-role').textContent=next.role;$('#account-open-people').hidden=next.role!=='Manager'||!!next.local;
+    // The desktop copy has no sign-in: people, password/authenticator and Sign out do not apply.
+    if(next.local){$('[data-open-view="security"]').hidden=true;$('#account-logout').hidden=true;$('#account-profile-role').hidden=true;localNameForm(next);}
+    if(location.hash==='#settings')openView('settings');
+    // First open of the desktop copy: ask for a name, for the greeting and the initials.
+    else if(next.local&&!next.name_set)openView('home');
+  }
+  function showUser(next) {
+    user=next;window.giroWatchUser=next;
     $('#account-profile-name').textContent=next.name;$('#account-profile-email').textContent=next.email;
-    $('#account-profile-role').textContent=next.role;$('#account-open-people').hidden=next.role!=='Manager';
     $('#account-profile-initials').textContent=initials(next.name);
     $('.user-initials').textContent=$('#account-profile-initials').textContent;
     $('.user-icon').setAttribute('aria-label',`Account for ${next.name}`);
-    if(location.hash==='#settings')openView('settings');
+    window.updateGreeting?.();
+  }
+  // Desktop copy: no account, but you put your first and last name (greeting and initials).
+  function localNameForm(next) {
+    let nameForm=$('#account-local-name');
+    if(!nameForm) {
+      nameForm=element('form','account-local-name');nameForm.id='account-local-name';
+      nameForm.innerHTML='<p class="account-local-name-note">Your name, for the greeting and your initials.</p><div class="account-local-name-fields"><label>First name<input name="first_name" maxlength="40" autocomplete="given-name" required></label><label>Last name<input name="last_name" maxlength="40" autocomplete="family-name"></label></div><button type="submit">Save name</button>';
+      $('[data-account-view="home"] .account-profile-info').after(nameForm);
+      nameForm.addEventListener('submit',async event=>{
+        event.preventDefault();const button=nameForm.querySelector('button');button.disabled=true;message('');
+        try{const result=await request({action:'name',first_name:nameForm.elements.first_name.value,last_name:nameForm.elements.last_name.value});showUser(result.user);message('Name saved.');}
+        catch(error){message(error.message);}
+        finally{button.disabled=false;}
+      });
+    }
+    nameForm.elements.first_name.value=next.first_name||'';nameForm.elements.last_name.value=next.last_name||'';
   }
   function showError(message) {$('#account-error').textContent=message;$('#account-error').hidden=false;}
   async function check() {

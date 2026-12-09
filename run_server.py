@@ -40,7 +40,9 @@ def main():
     (data / 'logs').mkdir(exist_ok=True)
     sys.stdout = sys.stderr = RotatingLog(data / 'logs' / 'girowatch.log')
     os.environ.update(GIROWATCH_DATA_DIR=str(data), GIROWATCH_HOST=settings['host'],
-                      GIROWATCH_ALLOWED_HOSTS=settings['allowed_hosts'], GIROWATCH_WEBMONITOR=settings['webmonitor'])
+                      GIROWATCH_ALLOWED_HOSTS=settings['allowed_hosts'], GIROWATCH_WEBMONITOR=settings['webmonitor'],
+                      # The desktop copy turns sign-in off ("sign_in": false); the server keeps it on.
+                      GIROWATCH_SIGN_IN='1' if settings.get('sign_in', True) else '0')
     sys.argv = [sys.argv[0], '--port', str(settings['port'])]
     import web_app  # Imported after the settings above, which it reads on import.
     web_app.main()

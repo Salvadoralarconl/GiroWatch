@@ -301,3 +301,54 @@ class Accounts:
             db.execute('DELETE FROM attempts WHERE email=?', (row[0],))
             user = public_user(db.execute(f'SELECT {USER_FIELDS} FROM users WHERE id=?', (reset[0],)).fetchone())
             return {'user': user}, self.sign_in(db, reset[0])
+
+
+class NoSignIn:
+    """The desktop copy: GiroWatch runs for one person on their own PC, listening only on 127.0.0.1,
+    so there are no accounts or passwords. The person puts their first and last name (for the greeting
+    and the initials); it is kept in their data folder."""
+
+    def __init__(self, root=None, name=None):
+        self.path = Path(root) / 'web_data' / 'local_user.json' if root else None
+        saved = {}
+        if self.path and self.path.exists():
+            import json
+            try:
+                saved = json.loads(self.path.read_text(encoding='utf-8'))
+            except ValueError:
+                saved = {}
+        first, last = (saved.get('first_name') or '').strip(), (saved.get('last_name') or '').strip()
+        if not first and name:
+            first, _, last = name.partition(' ')
+        self.user = {'id': 'local', 'email': 'On this PC', 'role': 'Manager', 'authenticator': False, 'local': True}
+        self._set(first, last)
+
+    def _set(self, first, last):
+        if not first:
+            import getpass
+            try:
+                fallback = getpass.getuser()
+            except Exception:
+                fallback = 'there'
+        self.user.update(first_name=first, last_name=last, name_set=bool(first),
+                         name=' '.join(part for part in (first, last) if part) or fallback)
+
+    def needs_setup(self):
+        return False
+
+    def current_user(self, cookie=None):
+        return dict(self.user)
+
+    def action(self, body, cookie=''):
+        """Only "name" (put your first and last name) applies; there is nothing to sign in or out of."""
+        if body.get('action') != 'name':
+            raise AccountError('Sign-in is turned off in this copy of GiroWatch: it runs only on this PC.')
+        first, last = (str(body.get(key) or '').strip() for key in ('first_name', 'last_name'))
+        if not 1 <= len(first) <= 40 or len(last) > 40:
+            raise AccountError('Type your first name (and last name), up to 40 characters each.')
+        self._set(first, last)
+        if self.path:
+            import json
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps({'first_name': first, 'last_name': last}, ensure_ascii=False), encoding='utf-8')
+        return {'user': self.current_user()}, None

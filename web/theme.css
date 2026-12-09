@@ -580,14 +580,36 @@ input:focus-visible,textarea:focus-visible,select:focus-visible { outline:calc(2
 .payer-finder-hint span { opacity:.6; }
 /* The Search page box keeps its rounded corners when focused, like the payer finder. */
 .topbar .order-search-form input:is(:focus,:focus-visible) { border-radius:var(--radius-control); }
-/* Contacts: a wider Applications list (web service names are long), and the search box close to its title. */
-.contacts-layout { grid-template-columns:calc(320 * var(--redesign-unit)) minmax(0,1fr); }
+/* Contacts and Configuration: the same wider list (web service names are long), and the search box close to its title. */
+.contacts-layout,.configuration-layout { grid-template-columns:calc(320 * var(--redesign-unit)) minmax(0,1fr); }
 .contacts-apps { gap:calc(8 * var(--redesign-unit)); }
 .contacts-apps .contacts-app-heading { margin:0; }
 .contacts-apps .contacts-app-heading h2 { margin:0; }
 #contacts-app-list { margin-top:calc(6 * var(--redesign-unit)); }
-@media (max-width:1100px) { .contacts-layout { grid-template-columns:calc(250 * var(--redesign-unit)) minmax(0,1fr); } }
-@media (max-width:750px) { .contacts-layout { grid-template-columns:1fr; } }
+@media (max-width:1100px) { .contacts-layout,.configuration-layout { grid-template-columns:calc(250 * var(--redesign-unit)) minmax(0,1fr); } }
+@media (max-width:750px) { .contacts-layout,.configuration-layout { grid-template-columns:1fr; } }
 /* Web service payers in the Payers configuration list: long names wrap, the tag sits under the name. */
 .web-service-profile strong { overflow-wrap:anywhere; }
 .web-service-profile small .payer-kind { margin-right:0; }
+
+/* Configuration: Find an application, the same box as in Contacts, right under the title. */
+#profile-search { box-sizing:border-box; width:100%; flex-shrink:0; margin:calc(8 * var(--redesign-unit)) 0 calc(10 * var(--redesign-unit)); border:1px solid var(--border); border-radius:var(--radius-control); padding:calc(9 * var(--redesign-unit)) calc(11 * var(--redesign-unit)); font:inherit; font-size:calc(12 * var(--redesign-unit)); min-height:calc(36 * var(--redesign-unit)); background:var(--surface); color:var(--text); }
+.profile-folders .folder-heading { margin-bottom:0; }
+#profile-folder-list .no-profiles-match { color:var(--muted); font-size:calc(12 * var(--redesign-unit)); padding:calc(8 * var(--redesign-unit)); }
+/* Compact application lists (Contacts and Configuration): less padding in the entries and around them. */
+.contacts-apps,.profile-folders { padding:calc(12 * var(--redesign-unit)); }
+.contact-app { padding:calc(7 * var(--redesign-unit)) calc(10 * var(--redesign-unit)); margin-bottom:calc(3 * var(--redesign-unit)); }
+.contact-app small { margin-top:calc(2 * var(--redesign-unit)); }
+.profile-folder { padding:calc(7 * var(--redesign-unit)) calc(9 * var(--redesign-unit)); margin-bottom:calc(3 * var(--redesign-unit)); gap:calc(9 * var(--redesign-unit)); }
+.profile-folder small { margin-top:calc(2 * var(--redesign-unit)); }
+.profile-folder svg { width:calc(18 * var(--redesign-unit)); height:calc(18 * var(--redesign-unit)); }
+#contacts-app-list,#profile-folder-list { padding:calc(3 * var(--redesign-unit)) calc(4 * var(--redesign-unit)); }
+/* One space between the boxes inside the page (--box-gap): between panels, under the top bar and between
+   boxes inside a page. The outer frame keeps its own space to the screen edges. Change it here to change it everywhere. */
+:root { --box-gap:calc(6 * var(--redesign-unit)); }
+body .workspace-frame { gap:var(--box-gap); }
+body :is(.sources-screen,.configuration-screen,.contacts-screen) { padding-top:var(--box-gap); }
+body :is(.home-screen,.contacts-screen) { gap:var(--box-gap); }
+body :is(.configuration-layout,.contacts-layout,.monitor-boxes,.summary-cards) { gap:var(--box-gap); }
+body .configuration-screen > .configuration-tabs { margin-bottom:var(--box-gap); }
+body .search-screen { margin-top:var(--box-gap); }

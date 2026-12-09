@@ -172,3 +172,11 @@
 :root[data-theme="dark"] .account-profile-dialog .account-remove { border-color:#6b3a3a !important; color:#ff9b9b !important; }
 :root[data-theme="dark"] .account-profile-dialog .account-remove:hover { background:#3a2626 !important; }
 :root[data-theme="dark"] .account-person-actions button { border-color:var(--border); }
+/* Desktop copy: first and last name, for the greeting and the initials. */
+.account-local-name { display:grid; gap:calc(8 * var(--redesign-unit)); padding:0 0 calc(14 * var(--redesign-unit)); margin-bottom:calc(10 * var(--redesign-unit)); border-bottom:1px solid var(--border-soft); }
+.account-local-name-note { margin:0; color:var(--muted); font-size:calc(11 * var(--redesign-unit)); }
+.account-local-name-fields { display:grid; grid-template-columns:1fr 1fr; gap:calc(8 * var(--redesign-unit)); }
+.account-local-name label { display:grid; gap:calc(4 * var(--redesign-unit)); font-size:calc(11 * var(--redesign-unit)); color:var(--secondary); }
+.account-local-name input { box-sizing:border-box; width:100%; min-height:calc(32 * var(--redesign-unit)); padding:0 calc(10 * var(--redesign-unit)); border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface); color:var(--text); font:inherit; }
+.account-local-name button { justify-self:end; min-height:calc(30 * var(--redesign-unit)); padding:0 calc(14 * var(--redesign-unit)); border:0; border-radius:var(--radius-control); background:#111; color:#fff; font:inherit; font-size:calc(11.5 * var(--redesign-unit)); cursor:pointer; }
+:root[data-theme="dark"] .account-local-name button { background:#e8ebee; color:#17191d; }

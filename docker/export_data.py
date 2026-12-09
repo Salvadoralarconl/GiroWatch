@@ -19,6 +19,9 @@ PATH_FILES = ('folder_profiles.json', 'service_profiles.json', 'log_library.json
 PLAIN_FILES = ('girosol_profiles.json', 'order_profiles.json', 'error_profiles.json',
                'web_data/contacts.json', 'web_data/deleted_profiles.json', 'web_data/incident_statuses.json',
                'web_data/monitoring_settings.json', 'web_data/state.json', 'web_data/search_index.json')
+# --settings-only (the desktop package): configuration that every copy shares. No accounts, no Resolved
+# marks or other history, and nothing left over from the ML version; each copy builds its own as it runs.
+SETTINGS_FILES = ('error_profiles.json', 'web_data/contacts.json', 'web_data/monitoring_settings.json')
 
 
 def moved_path(value, prefix, mount):
@@ -63,7 +66,7 @@ def copy_accounts(source, target):
         origin.close()
 
 
-def export(source, out, prefix, mount):
+def export(source, out, prefix, mount, settings_only=False):
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f'{out} is not empty. Choose a new folder.')
@@ -74,10 +77,11 @@ def export(source, out, prefix, mount):
             data = json.loads((source / name).read_text(encoding='utf-8-sig'))
             text = json.dumps(rewrite(data, prefix, mount, skipped), indent=2, ensure_ascii=False)
             (out / name).write_text(text, encoding='utf-8')
-    for name in PLAIN_FILES:
+    for name in (SETTINGS_FILES if settings_only else PLAIN_FILES):
         if (source / name).exists():
             shutil.copyfile(source / name, out / name)
-    copy_accounts(source / 'web_data' / 'accounts.sqlite3', out / 'web_data' / 'accounts.sqlite3')
+    if not settings_only:
+        copy_accounts(source / 'web_data' / 'accounts.sqlite3', out / 'web_data' / 'accounts.sqlite3')
     return skipped
 
 
@@ -86,8 +90,10 @@ def main():
     parser.add_argument('--out', required=True, help='New folder to write')
     parser.add_argument('--prefix', default=r'S:\GIROSOL', help='Windows folder that the share mount replaces')
     parser.add_argument('--mount', default='/mnt/girosol', help=r'Container mount, or a UNC path such as \\ghq-db\RAID0\GIROSOL')
+    parser.add_argument('--settings-only', action='store_true',
+                        help='Configuration only: no accounts and no history (the desktop package)')
     args = parser.parse_args()
-    skipped = export(SOURCE, args.out, args.prefix.rstrip('\\'), args.mount.rstrip('/\\'))
+    skipped = export(SOURCE, args.out, args.prefix.rstrip('\\'), args.mount.rstrip('/\\'), args.settings_only)
     print(f'Exported to {args.out}')
     for path in skipped:
         print(f'Not under {args.prefix}, left as is: {path}')

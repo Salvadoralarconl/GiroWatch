@@ -118,3 +118,61 @@ class WebHTTPTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class NoSignInTests(unittest.TestCase):
+    """The desktop copy: no accounts, but still only its own page on this PC can change anything."""
+
+    def setUp(self):
+        from accounts import NoSignIn
+        self.temp = tempfile.TemporaryDirectory()
+        self.store = WatchStore(Path(self.temp.name))
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), make_handler(self.store, NoSignIn(self.store.root, name='Tester')))
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.url = f'http://127.0.0.1:{self.server.server_port}'
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        self.temp.cleanup()
+
+    def post(self, route, payload, **headers):
+        request = Request(self.url + route, data=json.dumps(payload).encode(),
+                          headers={'Content-Type': 'application/json', **headers})
+        with urlopen(request) as response:
+            return json.load(response)
+
+    def test_opens_without_signing_in(self):
+        with urlopen(self.url + '/api/account') as response:
+            account = json.load(response)
+        self.assertEqual((account['user']['name'], account['user']['local'], account['needsSetup']), ('Tester', True, False))
+        with urlopen(self.url + '/api/contacts') as response:
+            self.assertIn('applications', json.load(response))
+        self.assertIn('applications', self.post('/api/contacts', {'application': 'Cam', 'contacts': [{'payer': 'X'}]}))
+
+    def test_other_websites_and_account_actions_are_still_refused(self):
+        for route, payload, headers, status in (
+                ('/api/contacts', {'application': 'Cam', 'contacts': []}, {'Origin': 'https://unrelated.example'}, 403),
+                ('/api/account', {'action': 'logout'}, {}, 400)):
+            with self.assertRaises(HTTPError) as caught:
+                self.post(route, payload, **headers)
+            self.assertEqual(caught.exception.code, status)
+
+    def test_without_sign_in_it_only_listens_on_this_pc(self):
+        import os
+        from unittest.mock import patch
+        from web_app import account_handler
+        with patch.dict(os.environ, {'GIROWATCH_SIGN_IN': '0'}):
+            self.assertTrue(account_handler('127.0.0.1').current_user()['local'])
+            with self.assertRaises(SystemExit):
+                account_handler('0.0.0.0')
+
+    def test_first_and_last_name_are_kept_for_the_greeting_and_initials(self):
+        from accounts import NoSignIn
+        saved = self.post('/api/account', {'action': 'name', 'first_name': 'Salvador', 'last_name': 'Alarcon'})['user']
+        self.assertEqual((saved['name'], saved['name_set']), ('Salvador Alarcon', True))
+        self.assertEqual(NoSignIn(self.store.root).current_user()['name'], 'Salvador Alarcon')  # survives a restart
+        with self.assertRaises(HTTPError):
+            self.post('/api/account', {'action': 'name', 'first_name': ''})
