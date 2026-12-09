@@ -678,6 +678,7 @@ select:is(:hover,:active),
 .contact-field-code { grid-column:2 / span 3; grid-row:2; }
 .py-code-row input { flex:0 0 calc(150 * var(--u)); }
 .py-code-row select { flex:1; min-width:0; }
+.main-payer-row input { flex:1; min-width:0; }
 .contact-field-phone { grid-column:1 / span 2; grid-row:3; }
 .contact-field-email { grid-column:3 / span 2; grid-row:3; }
 .contact-field-notes { grid-column:1 / -1; grid-row:4; }

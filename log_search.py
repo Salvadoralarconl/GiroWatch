@@ -315,17 +315,42 @@ def query_pattern(query, mode='text'):
     return re.compile(source, re.I), source, None
 
 
-def contact_payer(application, record):
-    """A payer from a Contacts entry, in the Payer list's fields, for logs the Payer list does not cover."""
+def contact_groups(record):
+    """A Contacts entry's Main payer groups (Main payer, country, Py codes). Older entries are one group."""
+    groups = record.get('groups')
+    if isinstance(groups, list) and groups:
+        return [{'main': str(group.get('main') or '').strip(), 'country': str(group.get('country') or '').strip(),
+                 'codes': [item for item in group.get('codes') or [] if isinstance(item, dict) and item.get('code')]}
+                for group in groups if isinstance(group, dict)]
     codes = record.get('codes')
     if not isinstance(codes, list):
         codes = [{'code': code, 'distribution': record.get('distribution', '')}
                  for code in re.split(r'[\s,;]+', record.get('code', '')) if code]
+    mains = list(dict.fromkeys(item.strip() for item in re.split(r'[\n,;]+', record.get('main') or '') if item.strip()))
+    return [{'main': ', '.join(mains), 'country': (record.get('country') or '').strip(), 'codes': codes}]
+
+
+def contact_payers(application, record, lines=()):
+    """Payers from a Contacts entry, one per Main payer group. When the log mentions a group's Main payer or
+    one of its Py codes, only those groups are given (24XORO: the Mexico or the Ecuador one)."""
+    groups = contact_groups(record)
+    text = '\n'.join(lines)
+    named = [group for group in groups
+             if any(len(code) >= 4 and code in text
+                    for code in [group['main']] + [item['code'].strip() for item in group['codes']] if code)]
+    return [contact_payer(application, record, group) for group in (named or groups)]
+
+
+def contact_payer(application, record, group=None):
+    """A payer from a Contacts entry (or one of its Main payer groups), in the Payer list's fields, for logs the
+    Payer list does not cover."""
+    group = group or contact_groups(record)[0]
+    codes = group['codes']
     distributions = list(dict.fromkeys(item.get('distribution', '') for item in codes if item.get('distribution')))
     return {'title': (record.get('payer') or '').strip() or application,
-            'name': (record.get('payer') or '').strip(), 'main_payer': (record.get('main') or '').strip(),
+            'name': (record.get('payer') or '').strip(), 'main_payer': group['main'],
             'py_code': ', '.join(item['code'] for item in codes),
-            'destin_country': (record.get('country') or '').strip(), 'interface_name': application,
+            'destin_country': group['country'], 'interface_name': application,
             'partner_distribution': ', '.join(distributions),
             'phone': (record.get('phone') or '').strip(), 'email': (record.get('email') or '').strip(),
             'reason': f'Contacts for {application}'}
@@ -389,7 +414,7 @@ def search_all_logs(store, query, start='', end='', mode='text'):
             # Not in the Payer list: the payer saved for this log in Contacts, or, for a payer's own log
             # (an interface or a web service), the log itself.
             if not payers and (source['kind'] == 'payer' or source.get('category') == 'webservices'):
-                payers = [contact_payer(source['application'], record) for record in app_contacts] or [
+                payers = [payer for record in app_contacts for payer in contact_payers(source['application'], record, block['lines'])] or [
                     {'title': source['application'], 'interface_name': source['application'],
                      'reason': "This is the payer's own log; add its details in Contacts"}]
             results.append({

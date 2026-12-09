@@ -151,6 +151,11 @@ class NoSignInTests(unittest.TestCase):
         with urlopen(self.url + '/api/contacts') as response:
             self.assertIn('applications', json.load(response))
         self.assertIn('applications', self.post('/api/contacts', {'application': 'Cam', 'contacts': [{'payer': 'X'}]}))
+        # Main payer groups are kept, each with its own country and Py codes.
+        groups = [{'main': '0014600', 'country': 'Mexico', 'codes': [{'code': '0014601', 'distribution': 'Interface'}]},
+                  {'main': '0014800', 'country': 'Ecuador', 'codes': []}]
+        saved = self.post('/api/contacts', {'application': '24XORO', 'contacts': [{'payer': '24XORO', 'groups': groups}]})
+        self.assertEqual(saved['applications']['24XORO'][0]['groups'], groups)
 
     def test_other_websites_and_account_actions_are_still_refused(self):
         for route, payload, headers, status in (

@@ -34,7 +34,7 @@ try {
         robocopy "$package\$folder" "$programDir\$folder" /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8) { throw "Could not copy $folder (robocopy code $LASTEXITCODE)." }
     }
-    Copy-Item "$package\GiroWatch.exe", "$package\*.dll", "$package\Uninstall-GiroWatch.ps1" $programDir -Force
+    Copy-Item "$package\GiroWatch.exe", "$package\girowatch.ico", "$package\*.dll", "$package\Uninstall-GiroWatch.ps1" $programDir -Force
     Copy-Item "$package\WebView2-LICENSE.txt" $programDir -Force -ErrorAction SilentlyContinue
 
     if (Test-Path (Join-Path $dataDir 'server_settings.json')) {

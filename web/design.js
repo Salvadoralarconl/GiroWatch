@@ -329,6 +329,14 @@ $('#check-folder').addEventListener('click',async event=>{
 
 refreshCatalog().catch(error=>notify(error.message,null,true));
 
+// ---- Desktop app (GiroWatch.exe): its title strip and window edges take the page's background colour ----
+if(window.giroWatchDesktop&&window.chrome?.webview) {
+  const host=window.chrome.webview,send=message=>host.postMessage(message);
+  const tellBackground=()=>{const colour=getComputedStyle(document.body).backgroundColor.match(/\d+/g);if(colour)send('background:#'+colour.slice(0,3).map(n=>(+n).toString(16).padStart(2,'0')).join(''));};
+  new MutationObserver(tellBackground).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','class']});
+  tellBackground();
+}
+
 // Search reads every log on request (payer apps, Operations, Agents, the Logs library).
 // Log text is always set with textContent, never treated as HTML.
 let searchRequest = 0, activeSearch = null;
@@ -543,8 +551,8 @@ function attachLogTools(dialog,{refresh,lead,pre:logPre,after}={}) {
   const bar=document.createElement('div');bar.className='log-tools';
   bar.innerHTML=`<label class="log-find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" placeholder="Search in this log" aria-label="Search in this log" autocomplete="off" spellcheck="false"></label>
 <span class="log-find-count" aria-live="polite"></span>
-<button type="button" class="log-tool-button" data-log-prev aria-label="Newer match" title="Newer match (Shift+Enter)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
-<button type="button" class="log-tool-button" data-log-next aria-label="Older match" title="Older match (Enter)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+<button type="button" class="log-tool-button" data-log-prev aria-label="Match above" title="Match above (Enter)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
+<button type="button" class="log-tool-button" data-log-next aria-label="Match below" title="Match below (Shift+Enter)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
 <button type="button" class="log-tool-button log-refresh" data-log-refresh title="Load the latest lines"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span>Refresh</span></button>`;
   if(lead)bar.prepend(lead);
   (after||dialog.querySelector('header')).after(bar);
@@ -597,8 +605,8 @@ function attachLogTools(dialog,{refresh,lead,pre:logPre,after}={}) {
     if(event.key==='Enter'){event.preventDefault();clearTimeout(timer);if(!matches.length)find();go(event.shiftKey?1:-1);}  // Enter: the next older match; Shift+Enter: newer
     else if(event.key==='Escape'&&input.value){event.preventDefault();event.stopPropagation();input.value='';find();}
   });
-  // Newest first: down goes to older matches (up the log), up goes back to newer ones.
-  prev.addEventListener('click',()=>go(1));next.addEventListener('click',()=>go(-1));
+  // Up goes to the match above, down to the match below.
+  prev.addEventListener('click',()=>go(-1));next.addEventListener('click',()=>go(1));
   dialog.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();input.focus();input.select();}});
   // New content (open, Refresh, a different file) is searched again with the same words.
   new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(find,60);}).observe(pre,{childList:true,characterData:true,subtree:true});
@@ -672,9 +680,10 @@ let latestPayerApps=[];
     const codes=[];
     for(const [application,records] of Object.entries(finderContacts)) {
       if(!sameName(application,name))continue;
-      for(const record of records||[]) {
-        if(record.main)codes.push({code:record.main.trim(),label:'Main payer'});
-        for(const item of contactCodes(record))codes.push({code:item.code,label:'Py code'});
+      for(const record of records||[]) for(const group of contactGroups(record)) {
+        const where=group.country?` · ${group.country}`:'';
+        if(group.main.trim())codes.push({code:group.main.trim(),label:`Main payer${where}`});
+        for(const item of group.codes)codes.push({code:item.code,label:`Py code${group.main.trim()?` · Main payer ${group.main.trim()}`:''}${where}`});
       }
     }
     return codes;
@@ -820,20 +829,26 @@ async function payerCodesSection(name) {
   } catch {}
   const section=document.createElement('section');section.className='payer-codes-section';
   const heading=document.createElement('h3');section.append(heading);
-  const mains=[...new Set(records.map(record=>(record.main||'').trim()).filter(Boolean))];
-  const codes=records.flatMap(record=>contactCodes(record));
-  heading.textContent=`Payer codes (${codes.length})`;
-  if(mains.length){const main=document.createElement('p');main.className='payer-codes-main';main.textContent=`Main payer ${mains.join(', ')}`;section.append(main);}
-  if(codes.length) {
-    const list=document.createElement('ul');list.className='payer-codes-list';
-    for(const item of codes) {
-      const chip=document.createElement('li');
-      const code=document.createElement('strong');code.textContent=item.code;chip.append(code);
-      if(item.distribution){const kind=document.createElement('span');kind.textContent=item.distribution;chip.append(kind);}
-      list.append(chip);
+  const groups=records.flatMap(contactGroups).filter(group=>group.main||group.country||group.codes.length);
+  const total=groups.reduce((sum,group)=>sum+group.codes.length,0);
+  heading.textContent=`Payer codes (${total})`;
+  for(const group of groups) {
+    const block=document.createElement('div');block.className='payer-codes-group';
+    const title=[group.main&&`Main payer ${group.main}`,group.country].filter(Boolean).join(' · ');
+    if(title||groups.length>1){const main=document.createElement('p');main.className='payer-codes-main';main.textContent=`${title||'Main payer not set'} · ${group.codes.length} ${group.codes.length===1?'code':'codes'}`;block.append(main);}
+    if(group.codes.length) {
+      const list=document.createElement('ul');list.className='payer-codes-list';
+      for(const item of group.codes) {
+        const chip=document.createElement('li');
+        const code=document.createElement('strong');code.textContent=item.code;chip.append(code);
+        if(item.distribution){const kind=document.createElement('span');kind.textContent=item.distribution;chip.append(kind);}
+        list.append(chip);
+      }
+      block.append(list);
     }
-    section.append(list);
-  } else if(!mains.length) {
+    section.append(block);
+  }
+  if(!groups.length) {
     const none=document.createElement('p');none.className='service-log-note';none.textContent='No payer codes saved yet. Add them in Contacts.';section.append(none);
   }
   return section;
@@ -1517,12 +1532,17 @@ let contactWebServices=[];
 function contactNames() {
   return [...new Set([...profileCatalog.map(item=>item.name),...Object.keys(contactRecords),...contactDrafts.keys()])].sort((a,b)=>a.localeCompare(b));
 }
+// A contact counts as filled in when any text field, Main payer, country or Py code has something in it.
+function contactHasContent(record) {
+  return Object.values(record||{}).some(value=>typeof value==='string'&&value.trim())
+    ||contactGroups(record).some(group=>group.main.trim()||group.country.trim()||group.codes.length);
+}
 function renderContactApps() {
   const list=$('#contacts-app-list'),query=$('#contacts-app-search').value.toLowerCase();list.replaceChildren();
   for(const name of contactNames().filter(name=>name.toLowerCase().includes(query))) {
     const button=document.createElement('button');button.type='button';button.className='contact-app'+(name===contactApplication?' selected':'');
     const title=document.createElement('strong');title.textContent=name;
-    const count=document.createElement('small');const records=contactDrafts.get(name)||contactRecords[name]||[];count.textContent=records.some(item=>Object.values(item).some(value=>value.trim()))?'Contact information':'Not configured';
+    const count=document.createElement('small');const records=contactDrafts.get(name)||contactRecords[name]||[];count.textContent=records.some(contactHasContent)?'Contact information':'Not configured';
     button.append(title,count);button.addEventListener('click',()=>{contactApplication=name;renderContactApps();renderContacts();});list.append(button);
   }
   if(!list.children.length){const empty=document.createElement('p');empty.className='contacts-empty';empty.textContent='No applications found.';list.append(empty);}
@@ -1544,13 +1564,92 @@ function distributionSelect(value) {
   select.value=value||'';
   return select;
 }
+// Main payers of a contact: saved one per line in its "main" field (older contacts have just one).
+function mainPayers(record) {return [...new Set(String(record?.main||'').split(/[\n,;]+/).map(item=>item.trim()).filter(Boolean))];}
+// A contact's Main payer groups: each Main payer with its own country and Py codes (e.g. 24XORO has
+// 0014600 in Mexico and 0014800 in Ecuador). Contacts saved before groups become one group.
+function contactGroups(record) {
+  if(Array.isArray(record?.groups)&&record.groups.length)
+    return record.groups.map(group=>({main:String(group?.main||''),country:String(group?.country||''),codes:Array.isArray(group?.codes)?group.codes.filter(item=>item&&item.code):[]}));
+  const mains=mainPayers(record);
+  return [{main:mains[0]||'',country:String(record?.country||''),codes:contactCodes(record||{})},...mains.slice(1).map(main=>({main,country:'',codes:[]}))];
+}
+// Save the groups, and keep the older flat fields (main, country, codes) in step for anything that reads them.
+function withGroups(record,groups) {
+  record.groups=groups.map(group=>({main:group.main.trim(),country:group.country.trim(),codes:group.codes}));
+  record.main=record.groups.map(group=>group.main).filter(Boolean).join('\n');
+  record.country=[...new Set(record.groups.map(group=>group.country).filter(Boolean))].join(', ');
+  record.codes=record.groups.flatMap(group=>group.codes);
+  record.code=record.codes.map(item=>item.code).join('\n');
+  return record;
+}
+// Every country, by name, for the Country dropdown (the shared dropdown adds the search).
+const COUNTRY_CODES='AD AE AF AG AI AL AM AO AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GT GU GW GY HK HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW';
+let countryNames=null;
+function allCountries() {
+  if(!countryNames) {
+    let display=null;try{display=new Intl.DisplayNames(['en'],{type:'region'});}catch{}
+    countryNames=[...new Set(COUNTRY_CODES.split(' ').map(code=>display?.of(code)||code))].sort((a,b)=>a.localeCompare(b));
+  }
+  return countryNames;
+}
+function countrySelect(value) {
+  const select=document.createElement('select');select.setAttribute('aria-label','Country');
+  select.add(new Option('Choose a country',''));
+  const names=allCountries();
+  // A country typed before this list existed (e.g. "MEXIC") is kept rather than silently dropped.
+  if(value&&!names.some(name=>name.toLowerCase()===value.trim().toLowerCase()))select.add(new Option(value,value));
+  for(const name of names)select.add(new Option(name,name));
+  select.value=names.find(name=>name.toLowerCase()===value.trim().toLowerCase())||value||'';
+  return select;
+}
+// The Main payers section of a contact: one box per Main payer with its country and Py codes.
+function mainPayerGroups(record,onChange) {
+  const section=document.createElement('div');section.className='contact-field contact-field-groups';section.setAttribute('role','group');section.setAttribute('aria-label','Main payers');
+  const list=document.createElement('div');list.className='main-payer-groups';
+  const add=document.createElement('button');add.type='button';add.className='main-payer-add';add.textContent='+ Add main payer';
+  const groups=contactGroups(record);
+  const changed=()=>onChange(structuredClone(groups));
+  function draw(focus=-1) {
+    list.replaceChildren(...groups.map((group,index)=>{
+      const box=document.createElement('div');box.className='main-payer-group';
+      const main=document.createElement('label');main.className='contact-field main-payer-code';main.textContent='Main payer';
+      const mainInput=document.createElement('input');mainInput.value=group.main;mainInput.placeholder='e.g. 0002600';mainInput.maxLength=40;mainInput.spellcheck=false;mainInput.autocomplete='off';
+      mainInput.addEventListener('input',()=>{group.main=mainInput.value;changed();});main.append(mainInput);
+      const country=document.createElement('label');country.className='contact-field main-payer-country';country.textContent='Country';
+      const countryInput=countrySelect(group.country);
+      countryInput.addEventListener('change',()=>{group.country=countryInput.value;changed();});country.append(countryInput);
+      const side=document.createElement('div');side.className='main-payer-side';side.append(main,country);
+      const codes=pyCodeList(group.codes,entries=>{group.codes=entries;changed();});
+      box.append(side,codes);
+      if(groups.length>1) {
+        const remove=document.createElement('button');remove.type='button';remove.className='main-payer-remove';
+        remove.textContent='Remove main payer';remove.setAttribute('aria-label',`Remove main payer ${group.main||index+1}`);
+        remove.addEventListener('click',()=>{groups.splice(index,1);changed();draw();add.focus();});
+        side.append(remove);
+      }
+      // The blank Py code row only shows while this box is being edited; a click on the box's empty space brings it back.
+      box.addEventListener('click',event=>{
+        if(event.target.closest('input,select,button,label'))return;
+        const blank=[...codes.querySelectorAll('.py-code-row input')].find(input=>!input.value.trim());
+        blank?.focus();
+      });
+      if(index===focus)requestAnimationFrame(()=>mainInput.focus());
+      return box;
+    }));
+  }
+  add.addEventListener('click',()=>{groups.push({main:'',country:'',codes:[]});changed();draw(groups.length-1);});
+  draw();
+  section.append(list,add);
+  return section;
+}
 function pyCodeList(entries,onChange) {
   const group=document.createElement('div');group.className='contact-field contact-field-code';group.setAttribute('role','group');
   const title=document.createElement('span');title.id=`py-codes-${Math.random().toString(36).slice(2)}`;title.textContent='Py codes and partner distribution';
   group.setAttribute('aria-labelledby',title.id);
   const list=document.createElement('div');list.className='py-code-list';
-  const hint=document.createElement('small');hint.className='py-code-hint';hint.textContent='Type a code and press Enter for the next one. Each code has its own partner distribution.';
-  group.append(title,list,hint);
+
+  group.append(title,list);
   const boxes=()=>[...list.querySelectorAll('input')];
   const codes=()=>boxes().map(box=>box.value.trim()).filter(Boolean);
   const save=()=>onChange([...list.querySelectorAll('.py-code-row')].map(row=>({code:row.querySelector('input').value.trim(),distribution:row.querySelector('select').value})).filter(item=>item.code));
@@ -1622,10 +1721,9 @@ function renderContacts() {
     const header=document.createElement('header'),heading=document.createElement('h3'),remove=document.createElement('button');heading.textContent=record.payer||`Contact ${index+1}`;remove.type='button';remove.textContent='Remove';remove.className='contact-remove';
     remove.addEventListener('click',()=>{const next=structuredClone(currentContacts());next.splice(index,1);markContactDraft(next);renderContacts();});heading.textContent='Contact information';header.append(heading);card.append(header);
     const grid=document.createElement('div');grid.className='contact-fields';
-    for(const [field,title] of Object.entries({payer:'Payer name',country:'Country',main:'Main payer',code:'Py codes',phone:'Phone number(s)',email:'Email address(es)',notes:'Notes'})) {
-      if(field==='code') {
-        // Partner distribution is chosen per Py code; the contact-wide value is only a fallback for older records.
-        grid.append(pyCodeList(contactCodes(record),entries=>{const next=structuredClone(currentContacts());next[index].codes=entries;next[index].code=entries.map(item=>item.code).join('\n');markContactDraft(next);}));
+    for(const [field,title] of Object.entries({payer:'Payer name',groups:'Main payers',phone:'Phone number(s)',email:'Email address(es)',notes:'Notes'})) {
+      if(field==='groups') {
+        grid.append(mainPayerGroups(record,groups=>{const next=structuredClone(currentContacts());withGroups(next[index],groups);markContactDraft(next);}));
         continue;
       }
       const label=document.createElement('label');label.textContent=title;label.className=`contact-field contact-field-${field}`;

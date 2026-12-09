@@ -50,12 +50,13 @@ Write-Host 'Building GiroWatch.exe'
 # Compiled with the C# compiler that comes with Windows (.NET Framework 4.x); WebView2 files from installer\desktop\webview2.
 $webview = "$PSScriptRoot\desktop\webview2"
 $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
-& "$PSScriptRoot\desktop\Make-Icon.ps1" -Ico "$stage\girowatch.ico"
+& $python "$PSScriptRoot\desktop\make_icon.py" "$stage\girowatch.ico"
+if ($LASTEXITCODE) { throw 'The icon could not be made.' }
 & "$framework\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ "/out:$stage\GiroWatch.exe" "/win32icon:$stage\girowatch.ico" `
     "/r:$webview\Microsoft.Web.WebView2.Core.dll" "/r:$webview\Microsoft.Web.WebView2.WinForms.dll" `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$framework\WPF\WindowsBase.dll" "$PSScriptRoot\desktop\GiroWatch.cs"
 if ($LASTEXITCODE) { throw 'GiroWatch.exe did not compile.' }
-Remove-Item "$stage\girowatch.ico"
+# girowatch.ico stays beside GiroWatch.exe: the window and tray load every size from it.
 Copy-Item "$webview\*.dll" $stage
 Copy-Item "$webview\LICENSE.txt" "$stage\WebView2-LICENSE.txt"
 

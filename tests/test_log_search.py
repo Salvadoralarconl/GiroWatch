@@ -152,6 +152,20 @@ class SearchAllLogsTests(unittest.TestCase):
         payer = {item['source']: item for item in self.store.search('abc123')['results']}['UNITELLER']['payers'][0]
         self.assertEqual(payer['title'], 'UNITELLER')
 
+    def test_main_payer_groups_pick_the_group_named_in_the_log(self):
+        from log_search import contact_groups, contact_payers
+        record = {'payer': '24XORO', 'groups': [
+            {'main': '0014600', 'country': 'Mexico', 'codes': [{'code': '0014601', 'distribution': 'Web Service/Interface'}]},
+            {'main': '0014800', 'country': 'Ecuador', 'codes': [{'code': '0014803', 'distribution': 'Web Service/Interface'}]}]}
+        payers = contact_payers('24XORO', record, ['Order 20000505003011195C00 paid at 0014803'])
+        self.assertEqual([(p['main_payer'], p['destin_country'], p['py_code']) for p in payers], [('0014800', 'Ecuador', '0014803')])
+        # Nothing in the log names a group: both are given.
+        self.assertEqual([p['destin_country'] for p in contact_payers('24XORO', record, ['no codes here'])], ['Mexico', 'Ecuador'])
+        # A contact saved before groups is one group.
+        old = {'payer': 'BANCO UNO', 'main': '0012200', 'country': 'Guatemala', 'code': '12203 12204'}
+        self.assertEqual(contact_groups(old), [{'main': '0012200', 'country': 'Guatemala',
+                                                'codes': [{'code': '12203', 'distribution': ''}, {'code': '12204', 'distribution': ''}]}])
+
     def test_full_log_view_opens_only_searched_files_and_keeps_line_numbers(self):
         import log_search
         result = self.store.search('abc123')

@@ -613,3 +613,31 @@ body :is(.home-screen,.contacts-screen) { gap:var(--box-gap); }
 body :is(.configuration-layout,.contacts-layout,.monitor-boxes,.summary-cards) { gap:var(--box-gap); }
 body .configuration-screen > .configuration-tabs { margin-bottom:var(--box-gap); }
 body .search-screen { margin-top:var(--box-gap); }
+/* Logs Monitored sidebar: still scrolls (wheel, touch, keyboard) but shows no scrollbar. */
+#sidebar-monitoring-applications { scrollbar-width:none; }
+#sidebar-monitoring-applications::-webkit-scrollbar { display:none; }
+/* Py codes and Main payers: the remove button sits inside the box (left of the dropdown arrow), so every row
+   is full width and lines up with the other fields. */
+.py-code-row { position:relative; }
+.py-code-row select { padding-right:calc(56 * var(--redesign-unit)); }
+.main-payer-row input { padding-right:calc(32 * var(--redesign-unit)); }
+.py-code-row .py-code-remove { position:absolute; top:50%; right:calc(28 * var(--redesign-unit)); transform:translateY(-50%); width:calc(22 * var(--redesign-unit)); height:calc(22 * var(--redesign-unit)); display:grid; place-items:center; padding:0; line-height:1; }
+.main-payer-row .py-code-remove { right:calc(5 * var(--redesign-unit)); }
+/* Contacts: Main payer groups (Main payer + country on the left, its Py codes on the right). */
+.contact-fields > .contact-field-payer { grid-column:1 / -1; grid-row:1; }
+.contact-fields > .contact-field-groups { grid-column:1 / -1; grid-row:2; }
+.main-payer-groups { display:flex; flex-direction:column; gap:calc(10 * var(--redesign-unit)); }
+.main-payer-group { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); column-gap:calc(16 * var(--redesign-unit)); row-gap:calc(10 * var(--redesign-unit)); align-items:stretch; padding:calc(14 * var(--redesign-unit)); border:1px solid var(--border-soft); border-radius:var(--radius-control); }
+/* Left side: Main payer, then Country right under it, then Remove at the bottom of the box. */
+.main-payer-side { grid-column:1; grid-row:1; display:flex; flex-direction:column; gap:calc(10 * var(--redesign-unit)); min-width:0; }
+.main-payer-group > .contact-field-code { grid-column:2 / span 3; grid-row:1; align-self:start; }
+/* The blank row for a new Py code only shows while the box is being edited (or when there are no codes yet). */
+.main-payer-group:not(:focus-within):not(:has([aria-expanded="true"])) .py-code-row:last-child:not(:only-child):has(input:placeholder-shown) { display:none; }
+.main-payer-code input { font-family:ui-monospace,Consolas,monospace; }
+.main-payer-remove, .main-payer-add { justify-self:start; align-self:flex-start; border:0; border-radius:var(--radius-control); background:transparent; color:var(--secondary); font-size:calc(11 * var(--redesign-unit)); padding:calc(5 * var(--redesign-unit)) calc(8 * var(--redesign-unit)); cursor:pointer; }
+.main-payer-remove { margin-top:auto; margin-left:calc(-8 * var(--redesign-unit)); margin-bottom:calc(-5 * var(--redesign-unit)); }
+.main-payer-add { margin-top:calc(8 * var(--redesign-unit)); border:1px dashed var(--border); padding:calc(7 * var(--redesign-unit)) calc(12 * var(--redesign-unit)); }
+.main-payer-remove:is(:hover,:focus-visible) { background:var(--hover-surface,#eef1f4); color:#c93535; outline:none; }
+.main-payer-add:is(:hover,:focus-visible) { background:var(--hover-surface,#eef1f4); color:var(--text); outline:none; }
+.payer-codes-group + .payer-codes-group { margin-top:var(--space-3,12px); }
+@media (max-width:750px) { .main-payer-group { grid-template-columns:1fr; } .main-payer-group > * { grid-column:1 !important; grid-row:auto !important; } .main-payer-side { display:contents; } .main-payer-remove { order:1; margin-top:0; } }

@@ -80,10 +80,25 @@ class WatchStore:
                             not isinstance(item,dict) or not isinstance(item.get('code'),str) or not 0<len(item['code'].strip())<=40
                             or not isinstance(item.get('distribution',''),str) or len(item.get('distribution',''))>60 for item in codes):
                         raise ValueError('Each Py code must be 1 to 40 characters with a partner distribution of up to 60.')
+                    # Main payer groups: each Main payer with its own country and Py codes.
+                    groups=entry.get('groups',[])
+                    if not isinstance(groups,list) or len(groups)>100 or any(
+                            not isinstance(group,dict) or not isinstance(group.get('main',''),str) or len(group.get('main',''))>40
+                            or not isinstance(group.get('country',''),str) or len(group.get('country',''))>120
+                            or not isinstance(group.get('codes',[]),list) or len(group.get('codes',[]))>2000
+                            or any(not isinstance(item,dict) or not isinstance(item.get('code'),str) or not 0<len(item['code'].strip())<=40
+                                   or not isinstance(item.get('distribution',''),str) or len(item.get('distribution',''))>60
+                                   for item in group.get('codes',[]))
+                            for group in groups):
+                        raise ValueError('Each Main payer group needs a Main payer of up to 40 characters, a country of up to 120, and valid Py codes.')
                 key=next((name for name in data if name.casefold()==application.casefold()),application)
                 data[key]=[{**{field:entry.get(field,'') for field in fields},
                             **({'codes':[{'code':item['code'].strip(),'distribution':item.get('distribution','')} for item in entry['codes']]}
-                               if 'codes' in entry else {})} for entry in entries]
+                               if 'codes' in entry else {}),
+                            **({'groups':[{'main':group.get('main','').strip(),'country':group.get('country','').strip(),
+                                           'codes':[{'code':item['code'].strip(),'distribution':item.get('distribution','')} for item in group.get('codes',[])]}
+                                          for group in entry['groups']]}
+                               if entry.get('groups') else {})} for entry in entries]
                 write_json(path,data)
             return {'applications':data}
 
