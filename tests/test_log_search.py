@@ -60,6 +60,27 @@ class PayerListTests(unittest.TestCase):
         self.assertEqual(matcher.match('Cam', ['x'])[0]['main_payer'], 'CAM TRANSFERS')
 
 
+class OrderNumberQueryTests(unittest.TestCase):
+    """2000 + agent code (7) + order number (6) + C00; logs also write it without 2000 or with a hyphen."""
+    WRITTEN = ['Working on order #: 20000505003011195C00', 'order: 0505003011195C00 | payer: 0010700',
+               'getOrderInfoByOrderNumberExt4 20000505003-011195C00', 'Reference Number: 20000505003011195C00 ']
+
+    def test_every_way_of_typing_an_order_finds_every_written_form(self):
+        from log_search import query_pattern
+        for typed in ('20000505003011195C00', '0505003011195C00', '505003 011195', '505003-011195', '505003/11195', '20000505003011195c00'):
+            pattern, source, order = query_pattern(typed)
+            self.assertEqual(order, {'agent': '505003', 'number': '011195'}, typed)
+            self.assertTrue(all(pattern.search(line) for line in self.WRITTEN), typed)
+            # A different order, or the same digits inside a longer number, is not a match.
+            for other in ('20000505003011196C00', '20000505003011195C001', 'X0505003011195C00', '120000505003011195C00'):
+                self.assertIsNone(pattern.search(other), (typed, other))
+
+    def test_ordinary_text_is_still_plain_text(self):
+        from log_search import query_pattern
+        for typed in ('12/08', 'ORDER PENDING', '8130', '2026-12-09'):
+            self.assertIsNone(query_pattern(typed)[2], typed)
+
+
 class SearchAllLogsTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

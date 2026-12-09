@@ -270,12 +270,30 @@ def read_search_file(store, file):
             'lines': [line[:4000] for line in text], 'truncated_before': start > 0}
 
 
+# Girosol order numbers: 2000 + agent code (7 digits) + order number (6 digits) + C00, e.g. 20000505003011195C00.
+# Some logs drop the 2000 (0505003011195C00) or put a hyphen between agent and order (20000383601-011913C00).
+ORDER_WRITTEN = re.compile(r'^(?:2000)?(\d{7})-?(\d{6})(?:C\d{2})?$', re.I)
+# Or just the agent and order number: "505003 011195", "505003-011195", "505003/11195".
+ORDER_PAIR = re.compile(r'^(\d{5,7})\s*[-/ ]\s*(\d{4,6})$')
+
+
+def query_pattern(query):
+    """The search pattern for a query, and the order it names when it is an order number (else None)."""
+    match = ORDER_WRITTEN.match(query) or ORDER_PAIR.match(query)
+    if match:
+        agent, number = match[1].zfill(7), match[2].zfill(6)
+        source = r'(?<![A-Za-z0-9])(?:2000)?' + agent + r'-?' + number + r'(?:C\d{2})?(?![A-Za-z0-9])'
+        return re.compile(source, re.I), source, {'agent': agent.lstrip('0') or '0', 'number': number}
+    source = r'(?<![A-Za-z0-9])' + re.escape(query) + r'(?![A-Za-z0-9])'
+    return re.compile(source, re.I), source, None
+
+
 def search_all_logs(store, query, start='', end=''):
     query = str(query or '').strip()
     if len(query) < 3 or len(query) > 120:
         raise ValueError('Type 3 to 120 characters to search.')
     first, last = date_range(start, end)
-    pattern = re.compile(r'(?<![A-Za-z0-9])' + re.escape(query) + r'(?![A-Za-z0-9])', re.I)
+    pattern, pattern_source, order = query_pattern(query)
     began = time.monotonic()
     warnings = []
     sources = collect_sources(store)
@@ -340,7 +358,8 @@ def search_all_logs(store, query, start='', end=''):
             entry['matches'] += 1
             if payer['reason'] not in entry['reasons']:
                 entry['reasons'].append(payer['reason'])
-    return {'query': query, 'start': first.isoformat(), 'end': last.isoformat(),
+    # pattern lets the page highlight every written form of an order number, not just what was typed.
+    return {'query': query, 'pattern': pattern_source, 'order': order, 'start': first.isoformat(), 'end': last.isoformat(),
             'files_searched': len(found), 'sources': len(sources), 'total': total,
             'results': results[:MAX_RESULTS], 'truncated': total > MAX_RESULTS,
             'payers': sorted(summary.values(), key=lambda item: -item['matches']),

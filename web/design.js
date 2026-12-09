@@ -285,7 +285,24 @@ function payerDetails(payer) {
   }
   return list;
 }
+// The search's own pattern (from the server), so every written form of an order number is highlighted.
+function searchRegex() {
+  const source=activeSearch?.pattern;
+  if(source){try{return new RegExp(source,'gi');}catch{}}
+  const query=activeSearch?.query||'';
+  return query?new RegExp(`(?<![A-Za-z0-9])${query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?![A-Za-z0-9])`,'gi'):null;
+}
 function appendHighlighted(node,text,query) {
+  if(query instanceof RegExp) {
+    let at=0;query.lastIndex=0;
+    for(let found;(found=query.exec(text));) {
+      if(!found[0]){query.lastIndex++;continue;}
+      node.append(text.slice(at,found.index));
+      const mark=document.createElement('mark');mark.textContent=found[0];node.append(mark);
+      at=found.index+found[0].length;
+    }
+    node.append(text.slice(at));return;
+  }
   const lower=text.toLowerCase(),needle=query.toLowerCase();let at=0;
   for(let index=lower.indexOf(needle);needle&&index>=0;index=lower.indexOf(needle,at)) {
     node.append(text.slice(at,index));
@@ -319,7 +336,7 @@ function renderSearchResult(item) {
   const app=document.createElement('div');app.className='search-app';
   const name=document.createElement('strong');
   name.textContent=item.payers.length?payerTitle(item.payers[0])+(item.payers.length>1?` +${item.payers.length-1}`:''):'Payer not identified';
-  const meta=document.createElement('small');meta.textContent=`${item.source} · ${item.label}\n${item.filename} · line ${item.start_line+item.hits[0]}`;
+  const meta=document.createElement('small');meta.textContent=`${item.source} · ${item.label}\n${item.filename} · line ${item.start_line+item.hits[0]}${activeSearch?.order?`\nAgent ${activeSearch.order.agent} · Order ${activeSearch.order.number}`:''}`;
   app.append(name,meta);
   const lines=document.createElement('div');lines.className='search-log-lines';
   item.hits.slice(0,3).forEach(index=>{
@@ -328,7 +345,7 @@ function renderSearchResult(item) {
     const stamp=item.lines[index].match(logStamp);
     time.textContent=stamp?stamp[1]:'';
     if(stamp)time.title=stamp[0].trim();
-    appendHighlighted(message,stamp?item.lines[index].slice(stamp[0].length):item.lines[index],activeSearch.query);row.append(time,message);lines.append(row);
+    appendHighlighted(message,stamp?item.lines[index].slice(stamp[0].length):item.lines[index],searchRegex());row.append(time,message);lines.append(row);
   });
   if(item.hits.length>3){const row=document.createElement('div'),gap=document.createElement('span'),more=document.createElement('span');more.textContent=`+${item.hits.length-3} more matching lines`;row.append(gap,more);lines.append(row);}
   const status=document.createElement('div');status.className='search-run-status';
@@ -350,6 +367,7 @@ async function searchLogs() {
   try {
     const result=await api(`/api/search?${new URLSearchParams({q:query,start:activeSearch.start,end:activeSearch.end})}`);
     if(request!==searchRequest)return;
+    activeSearch.pattern=result.pattern;activeSearch.order=result.order;
     renderPayerSummary(result.payers);
     result.results.forEach(item=>$('#order-search-results').append(renderSearchResult(item)));
     const range=result.start===result.end?result.start:`${result.start} to ${result.end}`;
@@ -595,13 +613,14 @@ let latestPayerApps=[];
     for(const item of list)item.codes=codesFor(item.name);
     return list;
   }
-  function close(){if(menu.matches(':popover-open'))menu.hidePopover();input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');active=-1;}
+  const finderBox=input.closest('.payer-finder-box');
+  function close(){if(menu.matches(':popover-open'))menu.hidePopover();finderBox.classList.remove('payer-finder-open');input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');active=-1;}
+  // The results hang from the box itself: same width and edges, no gap, so box and list read as one panel.
   function place() {
-    const box=input.closest('.payer-finder-box').getBoundingClientRect();
-    const width=Math.min(Math.max(box.width,420),innerWidth-16);
-    menu.style.width=`${width}px`;
-    menu.style.left=`${Math.max(8,Math.min(box.right-width,innerWidth-width-8))}px`;
-    menu.style.top=`${Math.min(box.bottom+6,innerHeight-120)}px`;
+    const box=finderBox.getBoundingClientRect();
+    menu.style.width=`${box.width}px`;
+    menu.style.left=`${box.left}px`;
+    menu.style.top=`${box.bottom}px`;
   }
   function highlight(index) {
     const options=[...menu.querySelectorAll('[role="option"]')];
@@ -631,7 +650,10 @@ let latestPayerApps=[];
       list.append(option);
     });
     if(!matches.length){const empty=document.createElement('p');empty.className='dropdown-empty';empty.textContent='No payer or log matches.';list.append(empty);}
-    menu.replaceChildren(list);
+    const hint=document.createElement('p');hint.className='payer-finder-hint';
+    hint.innerHTML='<kbd>↑</kbd><kbd>↓</kbd> to move <span>·</span> <kbd>Enter</kbd> to open <span>·</span> <kbd>Esc</kbd> to close';
+    menu.replaceChildren(list,hint);
+    finderBox.classList.add('payer-finder-open');
     place();
     if(!menu.matches(':popover-open'))menu.showPopover();
     input.setAttribute('aria-expanded','true');
@@ -1191,7 +1213,7 @@ function openSearchResult(item) {
   const log=$('#home-error-context');log.replaceChildren('Loading the full log…');
   const info=$('#home-error-info');info.replaceChildren();
   const overview=document.createElement('dl');overview.className='error-info-details';
-  for(const [label,value] of Object.entries({Search:activeSearch?.query,Log:`${item.source} (${item.label})`,File:item.file,Line:first,When:shortTime(item.time)||`File modified ${shortTime(item.modified)}`})) {
+  for(const [label,value] of Object.entries({Search:activeSearch?.query,...(activeSearch?.order?{Agent:activeSearch.order.agent,Order:activeSearch.order.number}:{}),Log:`${item.source} (${item.label})`,File:item.file,Line:first,When:shortTime(item.time)||`File modified ${shortTime(item.modified)}`})) {
     const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=label;detail.textContent=value||'—';overview.append(term,detail);
   }
   const heading=document.createElement('h3');heading.textContent='Overview';info.append(heading,overview);
@@ -1211,7 +1233,7 @@ function openSearchResult(item) {
   const preview=document.createElement('pre');preview.className='error-info-preview search-context-preview';
   item.lines.forEach((line,index)=>{
     if(index)preview.append('\n');
-    if(item.hits.includes(index)){const mark=document.createElement('mark');appendHighlighted(mark,line,activeSearch?.query||'');preview.append(mark);}
+    if(item.hits.includes(index)){const mark=document.createElement('mark');appendHighlighted(mark,line,searchRegex());preview.append(mark);}
     else preview.append(line);
   });
   info.append(previewHeading,preview);
@@ -1230,16 +1252,15 @@ async function loadSearchFullLog(item,log) {
   try {result=await api(`/api/search-log?${new URLSearchParams({file:item.file})}`);}
   catch(error){if(request===searchFullLogRequest)log.replaceChildren(error.message);return;}
   if(request!==searchFullLogRequest)return;
-  const query=activeSearch?.query||'';
-  const pattern=query?new RegExp(`(?<![A-Za-z0-9])${query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?![A-Za-z0-9])`,'i'):null;
+  const pattern=searchRegex();
   const target=item.start_line+item.hits[0]-result.first_line;
   // Plain stretches go in as single text nodes; only matching lines become <mark>, so large logs stay quick.
   const fragment=document.createDocumentFragment();let plain=[],targetMark=null;
   if(result.truncated_before)plain.push(`… earlier lines not shown (newest 8 MB of ${result.filename})`);
   result.lines.forEach((line,index)=>{
-    if(pattern&&pattern.test(line)) {
+    if(pattern&&(pattern.lastIndex=0,pattern.test(line))) {
       if(plain.length){fragment.append(plain.join('\n')+'\n');plain=[];}
-      const mark=document.createElement('mark');appendHighlighted(mark,line,query);fragment.append(mark,'\n');
+      const mark=document.createElement('mark');appendHighlighted(mark,line,pattern);fragment.append(mark,'\n');
       if(index===target||(!targetMark&&index>target))targetMark=mark;
     } else plain.push(line);
   });

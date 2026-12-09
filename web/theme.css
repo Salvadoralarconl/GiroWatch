@@ -546,9 +546,11 @@ input:focus-visible,textarea:focus-visible,select:focus-visible { outline:calc(2
 /* Find a payer or log (Logs top bar). The list uses the shared dropdown design. */
 /* Same look as the Search page box (.topbar .order-search-form input). */
 .sources-header-controls { flex:1; min-width:0; }
-.payer-finder-box { display:flex; flex:1; min-width:0; margin-left:calc(12 * var(--redesign-unit)); }
+/* Centred, about 60% of the bar, so it stays in proportion with the page. */
+.payer-finder-box { display:flex; flex:0 1 60%; min-width:0; margin:0 auto; }
 #payer-finder { flex:1; min-width:0; box-sizing:border-box; border:calc(1 * var(--redesign-unit)) solid var(--border); border-radius:var(--radius-control); background:#f8f9fa; color:var(--text); height:calc(32 * var(--redesign-unit)); padding:0 calc(12 * var(--redesign-unit)); font:inherit; font-size:calc(12 * var(--redesign-unit)); }
-#payer-finder:focus-visible { outline:calc(2 * var(--redesign-unit)) solid #8da8c0; outline-offset:calc(2 * var(--redesign-unit)); }
+/* Focused: no ring, a darker line along the bottom, rounded corners kept. */
+#payer-finder:focus,#payer-finder:focus-visible { outline:none; box-shadow:inset 0 -1px var(--muted); border-radius:var(--radius-control); }
 :root[data-theme="dark"] #payer-finder { background:#303640; color:var(--secondary); }
 .payer-finder-code { flex:none; color:var(--muted); font-size:.92em; }
 .payer-finder-menu { position:fixed; margin:0; inset:auto; max-height:min(420px,70vh); overflow:auto; }
@@ -566,3 +568,15 @@ input:focus-visible,textarea:focus-visible,select:focus-visible { outline:calc(2
 .payer-codes-list li { display:inline-flex; align-items:center; gap:calc(6 * var(--redesign-unit)); padding:calc(4 * var(--redesign-unit)) calc(10 * var(--redesign-unit)); border:1px solid var(--border); border-radius:999px; background:var(--surface); font-size:calc(11.5 * var(--redesign-unit)); }
 .payer-codes-list strong { font-family:ui-monospace,Consolas,monospace; font-weight:600; }
 .payer-codes-list span { color:var(--muted); }
+/* While results show, box and list are one panel: the box loses its bottom corners and line,
+   the list continues below it with the same border, a divider, rounded bottom corners and one shadow. */
+.payer-finder-open #payer-finder,.payer-finder-open #payer-finder:focus,.payer-finder-open #payer-finder:focus-visible {
+  border-color:var(--dropdown-border); border-bottom-color:transparent; border-radius:var(--dropdown-radius) var(--dropdown-radius) 0 0;
+  background:var(--surface); box-shadow:var(--dropdown-shadow); }
+.payer-finder-menu { box-sizing:border-box; padding:4px 6px 0; border-top:1px solid var(--border-soft); border-radius:0 0 var(--dropdown-radius) var(--dropdown-radius); }
+.payer-finder-menu button { min-height:calc(36 * var(--redesign-unit)); }
+.payer-finder-hint { display:flex; align-items:center; gap:6px; margin:4px -6px 0; padding:8px 12px; border-top:1px solid var(--border-soft); color:var(--muted); font-size:calc(10.5 * var(--redesign-unit)); position:sticky; bottom:0; background:var(--surface); }
+.payer-finder-hint kbd { display:inline-block; min-width:1.4em; padding:1px 5px; border:1px solid var(--border); border-radius:4px; background:var(--hover-surface,#f3f5f7); color:var(--secondary); font:inherit; font-size:.95em; text-align:center; }
+.payer-finder-hint span { opacity:.6; }
+/* The Search page box keeps its rounded corners when focused, like the payer finder. */
+.topbar .order-search-form input:is(:focus,:focus-visible) { border-radius:var(--radius-control); }
