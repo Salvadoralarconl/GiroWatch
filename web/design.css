@@ -223,7 +223,7 @@ h2 { margin: 0; font-size: calc(18.7 * var(--u)); font-weight: 400; line-height:
 .folder-heading h2 span { margin-left: calc(6 * var(--x)); }
 .no-profiles { font-size: calc(11 * var(--u)); line-height: 1.8; color: var(--muted); margin: calc(7 * var(--u)); }
 .new-profile-dialog { width: min(calc(680 * var(--x)),90vw); max-height: 90dvh; padding: 0; color: var(--ink); border: 1px solid var(--border-soft); border-radius: calc(10 * var(--u)); background: var(--surface); box-shadow: 0 calc(15 * var(--u)) calc(60 * var(--u)) #00000024; }
-.new-profile-dialog::backdrop { background: #35353526; backdrop-filter: blur(3px); }
+.new-profile-dialog::backdrop { background: #35353533; }
 .new-profile-header { padding: calc(26 * var(--u)) calc(28 * var(--u)) calc(20 * var(--u)); display: flex; justify-content: space-between; align-items: flex-start; gap: calc(20 * var(--u)); border-bottom: 1px solid var(--border-soft); }
 .new-profile-header h2 { font-size: calc(22 * var(--u)); line-height: 1.3; }
 .new-profile-header p { color: var(--muted); font-size: calc(11 * var(--u)); line-height: 1.6; margin: calc(7 * var(--u)) 0 0; }

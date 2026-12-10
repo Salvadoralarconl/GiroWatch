@@ -51,7 +51,7 @@
 @media(max-width:600px) { .account-wordmark { top:22px; left:22px; } }
 /* Match GiroTrack's account modal and profile action rows. */
 .account-profile-dialog { width:min(calc(470 * var(--redesign-unit)),calc(100vw - 24px)); padding:calc(20 * var(--redesign-unit)); border:0; border-radius:calc(17 * var(--redesign-unit)); box-shadow:0 15px 65px #20304030; }
-.account-profile-dialog::backdrop { background:#20304033; backdrop-filter:blur(3px); }
+.account-profile-dialog::backdrop { background:#20304040; }
 .account-profile-dialog header { margin-bottom:calc(15 * var(--redesign-unit)); }
 .account-profile-dialog header h2 { font-size:calc(18 * var(--redesign-unit)); font-weight:650; }
 .account-profile-dialog header button { display:grid; place-items:center; width:28px; height:28px; padding:0; line-height:1; cursor:pointer; }

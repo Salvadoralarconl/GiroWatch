@@ -300,6 +300,17 @@ class ShadowWindow : Form
         Size size = area.Size;
         Blend blend = new Blend { Op = 0, Flags = 0, Alpha = 255, Format = 1 };
         UpdateLayeredWindow(Handle, IntPtr.Zero, ref position, ref size, IntPtr.Zero, ref origin, 0, ref blend, 2);
+        Showing = true;
+    }
+
+    // Shown with SetWindowPos, so Form.Visible doesn't know about it: track and hide it ourselves.
+    public bool Showing { get; private set; }
+
+    public void Conceal()
+    {
+        if (!Showing || !IsHandleCreated) return;
+        SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x1 | 0x2 | 0x4 | 0x10 | 0x80);  // keep size, place and order; no activate; hide
+        Showing = false;
     }
 
     void Draw(Size size)
@@ -317,7 +328,8 @@ class ShadowWindow : Form
                     float dx = Math.Max(Math.Max(left + Radius - (x + 0.5f), (x + 0.5f) - (right - Radius)), 0);
                     float dy = Math.Max(Math.Max(top + Radius - (y + 0.5f), (y + 0.5f) - (bottom - Radius)), 0);
                     float distance = (float)Math.Sqrt(dx * dx + dy * dy) - Radius;
-                    float fade = distance <= 0 ? 1 : Math.Max(0, 1 - distance / Spread);
+                    // Clear under the window itself, so a shadow left behind for a moment is never a grey block.
+                    float fade = distance < -2 ? 0 : distance <= 0 ? 1 : Math.Max(0, 1 - distance / Spread);
                     int alpha = (int)(46 * fade * fade);  // light: at most 18% black, easing out
                     row[x] = alpha << 24;                 // premultiplied black
                 }
@@ -358,6 +370,8 @@ class MainWindow : Form
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
 
     // Where the window was last left (size, place, maximised), so it opens there again.
@@ -449,8 +463,8 @@ class MainWindow : Form
     void PlaceShadow()
     {
         if (!IsHandleCreated) return;
-        if (Visible && WindowState == FormWindowState.Normal) shadow.Follow(Handle, Bounds);
-        else if (shadow.Visible) shadow.Hide();
+        if (Visible && !IsZoomed(Handle) && !IsIconic(Handle)) shadow.Follow(Handle, Bounds);
+        else shadow.Conceal();
     }
 
     // Open where it was last left; the first time, centred on the screen the mouse is on.
@@ -506,7 +520,7 @@ class MainWindow : Form
     // Rounded corners on Windows 10, resize edge only when not maximised, and tell the page which button to show.
     void FitWindow()
     {
-        bool maximized = WindowState == FormWindowState.Maximized;
+        bool maximized = IsHandleCreated ? IsZoomed(Handle) : WindowState == FormWindowState.Maximized;
         Padding = maximized ? new Padding(0, TitleStrip.StripHeight - TitleStrip.PageMargin, 0, 0) : new Padding(Grip, TitleStrip.StripHeight - TitleStrip.PageMargin, Grip, Grip);  // the strip covers the page's top margin
         if (!Windows11)
         {
@@ -527,7 +541,8 @@ class MainWindow : Form
         {
             // No title bar or outline: the page fills the whole window. Maximised, Windows makes the window larger
             // than the screen by its (now hidden) frame, so pull the page back inside the screen.
-            if (WindowState == FormWindowState.Maximized)
+            // Ask Windows: while maximising or restoring, WindowState still holds the old state.
+            if (IsZoomed(Handle))
             {
                 RECT rect = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
                 int x = GetSystemMetrics(32) + GetSystemMetrics(92), y = GetSystemMetrics(33) + GetSystemMetrics(92);

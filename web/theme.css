@@ -448,7 +448,8 @@ input:focus-visible,textarea:focus-visible,select:focus-visible { outline:calc(2
 #order-search-results .search-app { padding:calc(4 * var(--redesign-unit)) calc(8 * var(--redesign-unit)) 0 0; }
 #order-search-results .search-app strong { line-height:1.6; }
 .search-screen > .search-columns.table-heading > span:last-child { text-align:center; padding-right:0; }
-#order-search-results .search-run-status { padding:calc(4 * var(--redesign-unit)) 0 0; gap:calc(8 * var(--redesign-unit)); }
+/* Buttons sit against the row's right padding, the same distance from the edge as the payer text on the left. */
+#order-search-results .search-run-status { padding:calc(4 * var(--redesign-unit)) 0 0; gap:calc(8 * var(--redesign-unit)); align-items:flex-end; }
 #order-search-results .search-run-status :is(.pill,.info-button) { width:calc(84 * var(--redesign-unit)); }
 /* Monitoring rows use the Log sources layout: tinted row, rounded status bar, bold name,
    then the filled status badge, Actions, outlined timer and status dot (spins while processing), in their original order. */
@@ -471,7 +472,7 @@ input:focus-visible,textarea:focus-visible,select:focus-visible { outline:calc(2
 /* Search across all logs: payer cards above the matches. */
 /* Search progress and counts are announced to screen readers only; nothing is shown above the results. */
 #order-search-status { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
-#search-payers { flex-shrink:0; max-height:40%; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill,minmax(calc(340 * var(--redesign-unit)),1fr)); gap:var(--space-3); padding:var(--space-3) var(--space-5); }
+#search-payers { flex-shrink:0; max-height:40%; overflow:auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(calc(340 * var(--redesign-unit)),1fr)); gap:var(--space-3); padding:var(--space-3) var(--space-5); }
 /* Payer cards: label/value pairs two to a row so a card stays short. */
 .search-payer-card .payer-details { grid-template-columns:max-content minmax(0,1fr) max-content minmax(0,1fr); }
 #search-payers:empty { display:none; }
