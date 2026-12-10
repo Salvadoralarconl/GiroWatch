@@ -8,7 +8,8 @@ averaging), which is how a vector drawing would be rendered. Small sizes give th
 lightly sharpened so the ring and the petals stay distinct at 16-32 px.
 
 Writes OUT.ico with 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px images, and, with PNG_FOLDER,
-app-icon-32.png, app-icon-192.png and app-icon-512.png for the page.
+app-icon-32.png, app-icon-192.png and app-icon-512.png, plus favicon-32.png and favicon-192.png (the logo
+alone on a transparent background, for the browser tab).
 """
 import math
 from pathlib import Path
@@ -143,6 +144,22 @@ def tile(alpha_rows, size):
     return pixels
 
 
+def plain(alpha_rows, size):
+    """RGBA bytes: the black logo alone on a transparent background, for the browser tab."""
+    fill = 0.94 if size <= 32 else 0.9
+    mark = max(1, round(size * fill))
+    logo = resample(alpha_rows, mark)
+    if size <= 48:
+        logo = sharpen(logo, 0.6 if size <= 24 else 0.4)
+    start = (size - mark) // 2
+    pixels = bytearray()
+    for y in range(size):
+        for x in range(size):
+            ink = logo[y - start][x - start] if 0 <= y - start < mark and 0 <= x - start < mark else 0.0
+            pixels += bytes((0, 0, 0, round(255 * ink)))
+    return pixels
+
+
 def png(size, pixels):
     lines = b''.join(b'\x00' + bytes(pixels[y * size * 4:(y + 1) * size * 4]) for y in range(size))
 
@@ -184,6 +201,8 @@ def main():
     if png_folder:
         for size in (32, 192, 512):
             (png_folder / f'app-icon-{size}.png').write_bytes(png(size, tile(alpha, size)))
+        for size in (32, 192):
+            (png_folder / f'favicon-{size}.png').write_bytes(png(size, plain(alpha, size)))
     print(f'Wrote {ico_path} ({len(SIZES)} sizes)')
 
 
